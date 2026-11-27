@@ -87,7 +87,9 @@ def load(engine: Engine, states: list[str]) -> None:
             staged += [{"g": geoid, "m": "pct_lcc_1_3", "v": pct_lcc},
                        {"g": geoid, "m": "pct_prime", "v": pct_prime}]
     with engine.begin() as conn:
-        conn.execute(text("DELETE FROM source_values WHERE metric IN ('pct_lcc_1_3', 'pct_prime')"))
+        # Replace only the states being loaded; other states' soil rows stay.
+        conn.execute(text("DELETE FROM source_values WHERE metric IN ('pct_lcc_1_3', 'pct_prime') "
+                          "AND left(geoid, 2) = ANY(:f)"), {"f": [CONUS_STATES[s] for s in states]})
         conn.execute(text("INSERT INTO source_values (geoid, metric, value) VALUES (:g, :m, :v) "
                           "ON CONFLICT (geoid, metric) DO UPDATE SET value = EXCLUDED.value"), staged)
     log.info("Soil: %d county rows; low survey coverage (no data): %s",

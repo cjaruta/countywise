@@ -15,17 +15,17 @@ OUT_PATH = Path("web/data/counties.geojson")
 
 QUERY = """
 SELECT c.geoid, c.name, c.full_name, c.state_abbr,
-       round(m.land_area_sqmi::numeric, 1)::float AS land_area_sqmi,
-       round(m.area_sqmi::numeric, 1)::float AS area_sqmi,
-       -- Raw values (rounded for display and file size)
-       round(m.ghi_annual::numeric, 2)::float AS ghi_annual,
-       round(m.ghi_winter::numeric, 2)::float AS ghi_winter,
-       round(m.frost_free_days::numeric, 0)::float AS frost_free_days,
-       round(m.precip_in::numeric, 1)::float AS precip_in,
+       m.land_area_sqmi,
+       -- Raw values the click panel shows
+       m.ghi_annual, m.ghi_winter, m.frost_free_days, m.precip_in,
+       m.pct_lcc_1_3, m.pct_prime, m.pct_gentle_slope, m.relief_m,
+       m.density_per_sqmi, m.rucc_2023, m.miles_to_town, m.nearest_town,
+       m.pop_change_pct, m.home_value, m.farmland_value_acre, m.loss_rate_pct,
+       m.small_farms_per_1k, m.has_income_tax,
        -- 0-100 sub-scores; the browser combines them with the user's weights
-       round(s.solar_score::numeric, 1)::float AS solar_score,
-       round(s.growing_score::numeric, 1)::float AS growing_score,
-       round(s.rain_score::numeric, 1)::float AS rain_score,
+       s.solar_score, s.growing_score, s.rain_score, s.soil_score, s.terrain_score,
+       s.rural_score, s.remote_score, s.migration_score, s.cost_score, s.hazard_score,
+       s.community_score, s.tax_score, s.n_scores,
        c.geom
 FROM counties c
 JOIN county_metrics m USING (geoid)
@@ -33,6 +33,10 @@ LEFT JOIN county_scores s USING (geoid)
 WHERE c.statefp = ANY(%(fips)s)
 ORDER BY c.geoid
 """
+
+# Decimal places kept per column in the web file (fewer digits = smaller file).
+DECIMALS = {"ghi_annual": 2, "ghi_winter": 2, "loss_rate_pct": 3, "precip_in": 1, "pop_change_pct": 1,
+            "small_farms_per_1k": 2, "miles_to_town": 1, "land_area_sqmi": 0}
 
 
 def export(engine: Engine, states: list[str]) -> Path:
@@ -43,6 +47,8 @@ def export(engine: Engine, states: list[str]) -> Path:
     """
     fips = [CONUS_STATES[s] for s in states]
     gdf = gpd.read_postgis(QUERY, engine, geom_col="geom", params={"fips": fips})
+    for col in gdf.select_dtypes("float").columns:
+        gdf[col] = gdf[col].round(DECIMALS.get(col, 1 if col.endswith("_score") else 0))
     data = json.loads(gdf.to_json(drop_id=True, to_wgs84=True))
     data["features"] = [_round_feature(f) for f in data["features"]]
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)

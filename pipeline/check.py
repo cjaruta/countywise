@@ -82,31 +82,61 @@ def check_metrics(conn) -> None:
     ok(not bad, f"geometric area between Census land and land+water ({len(bad)} outside: {bad[:5]})")
 
 
-# Plausible ranges for raw metrics across CONUS (min, max).
+# Plausible CONUS ranges for raw metrics: (min, max, max share of counties allowed to be NULL).
+# NULL shares reflect known gaps: SSURGO survey coverage, NASS suppression and
+# Virginia's independent cities (no Census of Agriculture data).
 RANGES = {
-    "precip_in": (3, 200),          # Death Valley ~2 in at a point; Olympics ~140 in county mean
-    "ghi_annual": (3, 6.5),         # kWh/m2/day
-    "ghi_winter": (0.8, 4.5),
-    "frost_free_days": (30, 366),
+    "precip_in": (3, 200, 0),          # Death Valley ~2 in at a point; Olympics ~140 in county mean
+    "ghi_annual": (3, 6.5, 0),         # kWh/m2/day
+    "ghi_winter": (0.8, 4.5, 0),
+    "frost_free_days": (30, 366, 0),
+    "pct_lcc_1_3": (0, 100, 0.10),     # western federal land is often not surveyed in detail
+    "pct_prime": (0, 100, 0.10),
+    "pct_gentle_slope": (0, 100, 0),
+    "relief_m": (0, 3000, 0),
+    "density_per_sqmi": (0, 75000, 0),  # Manhattan ~74k
+    "rucc_2023": (1, 9, 0),
+    "miles_to_town": (0, 250, 0),
+    "pop_change_pct": (-40, 60, 0),
+    "home_value": (20000, 3_000_000, 0.01),
+    "farmland_value_acre": (100, 500_000, 0.05),
+    "loss_rate_pct": (0, 5, 0),
+    "small_farms_per_1k": (0, 500, 0.05),
 }
+SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
+          "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score"]
 
 
-def check_climate(conn) -> None:
-    """M2 metrics: present, in range, and every sub-score in 0-100."""
-    for col, (lo, hi) in RANGES.items():
+def check_metric_ranges(conn) -> None:
+    """Every raw metric is present (within its known gap) and in a plausible range."""
+    total = scalar(conn, "SELECT count(*) FROM county_metrics")
+    for col, (lo, hi, max_null) in RANGES.items():
         n_null, vmin, vmax = conn.execute(text(
             f"SELECT count(*) FILTER (WHERE {col} IS NULL), min({col}), max({col}) FROM county_metrics")).one()
-        ok(n_null == 0, f"{col}: no nulls ({n_null} null)")
+        ok(n_null <= max_null * total, f"{col}: {n_null} null (allowed {max_null:.0%})")
         if vmin is not None:
-            ok(lo <= vmin and vmax <= hi, f"{col} range {vmin:.2f} to {vmax:.2f} within [{lo}, {hi}]")
-    for col in ("solar_score", "growing_score", "rain_score"):
-        n_null, vmin, vmax = conn.execute(text(
-            f"SELECT count(*) FILTER (WHERE {col} IS NULL), min({col}), max({col}) FROM county_scores")).one()
-        ok(n_null == 0 and vmin is not None and 0 <= vmin and vmax <= 100,
-           f"{col}: no nulls, range {vmin:.0f} to {vmax:.0f}")
+            ok(lo <= vmin and vmax <= hi, f"{col} range {vmin:.4g} to {vmax:.4g} within [{lo}, {hi}]")
+
+
+def check_scores(conn) -> None:
+    """Every sub-score in 0-100, one row per county, and enough of them for a total."""
+    for col in SCORES:
+        vmin, vmax = conn.execute(text(f"SELECT min({col}), max({col}) FROM county_scores")).one()
+        ok(vmin is not None and 0 <= vmin and vmax <= 100, f"{col} within 0-100 ({vmin:.0f} to {vmax:.0f})")
     n_scores = scalar(conn, "SELECT count(*) FROM county_scores")
     n_counties = scalar(conn, "SELECT count(*) FROM counties")
     ok(n_scores == n_counties, f"county_scores has a row per county ({n_scores}/{n_counties})")
+    short = conn.execute(text("SELECT geoid FROM county_scores WHERE n_scores < 8")).scalars().all()
+    ok(len(short) <= 0.01 * n_counties, f"counties with fewer than 8 of 12 sub-scores: {len(short)} {short[:5]}")
+
+
+def check_ct_crosswalk(conn) -> None:
+    """If Connecticut is loaded, the area crosswalk must preserve its farm count."""
+    if not scalar(conn, "SELECT count(*) FROM counties WHERE statefp = '09'"):
+        return
+    old = scalar(conn, "SELECT sum(value) FROM source_values WHERE geoid LIKE '09%' AND metric = 'small_farms'")
+    new = scalar(conn, "SELECT sum(value) FROM raw_values WHERE geoid LIKE '09%' AND metric = 'small_farms'")
+    ok(old and new and abs(new / old - 1) < 0.01, f"CT crosswalk preserves small farms ({old:.0f} -> {new:.0f})")
 
 
 def check_frost_vs_noaa(conn) -> None:
@@ -154,12 +184,15 @@ def check_spec_spots(conn) -> None:
 
     for geoid in ("47155", "23029"):  # Sevier TN, Washington ME: no null scores
         if scalar(conn, f"SELECT count(*) FROM counties WHERE geoid = '{geoid}'"):
-            nulls = scalar(conn, f"SELECT num_nulls(solar_score, growing_score, rain_score) "
+            nulls = scalar(conn, f"SELECT num_nulls({', '.join(SCORES)}) "
                                  f"FROM county_scores WHERE geoid = '{geoid}'")
             ok(nulls == 0, f"spot: {geoid} has no null scores")
     rain = score("04013", "rain_score")  # Maricopa AZ: desert
     if rain is not None:
         ok(rain < 30, f"spot: Maricopa AZ rain score is low ({rain:.0f})")
+    rural = score("06037", "rural_score")  # Los Angeles CA
+    if rural is not None:
+        ok(rural < 10, f"spot: Los Angeles CA rural score is very low ({rural:.0f})")
     me, tn = score("23003", "growing_score"), score("47155", "growing_score")  # Aroostook ME vs Sevier TN
     if me is not None and tn is not None:
         ok(me < tn, f"spot: Aroostook ME growing score {me:.0f} < Sevier TN {tn:.0f}")
@@ -188,7 +221,9 @@ def main() -> int:
             check_database(conn)
             check_counties(conn)
             check_metrics(conn)
-            check_climate(conn)
+            check_metric_ranges(conn)
+            check_scores(conn)
+            check_ct_crosswalk(conn)
             check_frost_vs_noaa(conn)
             check_solar_vs_power(conn)
             check_spec_spots(conn)

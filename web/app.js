@@ -3,24 +3,43 @@
 // The pipeline ships raw values and 0-100 sub-scores per county. The browser
 // only does the weighted average, so changing weights (M4) is instant.
 
-// One entry per criterion. `weight` is the SPEC default (0-5).
+// One entry per criterion, in SPEC order. `weight` is the SPEC default (0-5).
+// Each raw entry: field in the data, label, unit, decimals (or a custom fmt).
 const CRITERIA = [
-  {
-    id: "solar", label: "Solar", score: "solar_score", weight: 5,
-    raw: [
-      { field: "ghi_winter", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2 },
-      { field: "ghi_annual", label: "Annual sun", unit: "kWh/m²/day", digits: 2 },
-    ],
-  },
-  {
-    id: "growing", label: "Growing season", score: "growing_score", weight: 4,
-    raw: [{ field: "frost_free_days", label: "Frost-free days", unit: "days", digits: 0 }],
-  },
-  {
-    id: "rain", label: "Rainfall", score: "rain_score", weight: 4,
-    raw: [{ field: "precip_in", label: "Annual precipitation", unit: "in", digits: 1 }],
-  },
+  { id: "solar", label: "Solar", score: "solar_score", weight: 5, raw: [
+    { field: "ghi_winter", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2 },
+    { field: "ghi_annual", label: "Annual sun", unit: "kWh/m²/day", digits: 2 } ] },
+  { id: "growing", label: "Growing season", score: "growing_score", weight: 4, raw: [
+    { field: "frost_free_days", label: "Frost-free days", unit: "days", digits: 0 } ] },
+  { id: "rain", label: "Rainfall", score: "rain_score", weight: 4, raw: [
+    { field: "precip_in", label: "Annual precipitation", unit: "in", digits: 1 } ] },
+  { id: "soil", label: "Soil", score: "soil_score", weight: 4, raw: [
+    { field: "pct_lcc_1_3", label: "Capability class I-III", unit: "% of land", digits: 0 },
+    { field: "pct_prime", label: "Prime farmland", unit: "% of land", digits: 0 } ] },
+  { id: "terrain", label: "Terrain", score: "terrain_score", weight: 3, raw: [
+    { field: "pct_gentle_slope", label: "Land under 15% slope", unit: "%", digits: 0 },
+    { field: "relief_m", label: "Relief (P10-P90)", unit: "m", digits: 0 } ] },
+  { id: "rural", label: "Rural and private", score: "rural_score", weight: 4, raw: [
+    { field: "density_per_sqmi", label: "Density", unit: "people/sq mi", digits: 0 },
+    { field: "rucc_2023", label: "Rural-urban code (1 metro - 9 rural)", unit: "", digits: 0 } ] },
+  { id: "remote", label: "Not too remote", score: "remote_score", weight: 3, raw: [
+    { field: "miles_to_town", label: "Typical miles to a 10k+ town", unit: "mi", digits: 1 },
+    { field: "nearest_town", label: "Nearest town", unit: "", text: true } ] },
+  { id: "migration", label: "Low in-migration", score: "migration_score", weight: 3, raw: [
+    { field: "pop_change_pct", label: "Population change 2020-2025", unit: "%", digits: 1 } ] },
+  { id: "cost", label: "Low cost", score: "cost_score", weight: 4, raw: [
+    { field: "home_value", label: "Median home value", unit: "", money: true },
+    { field: "farmland_value_acre", label: "Farmland value", unit: "/acre", money: true } ] },
+  { id: "hazard", label: "Natural hazards", score: "hazard_score", weight: 3, raw: [
+    { field: "loss_rate_pct", label: "Yearly building loss rate", unit: "% of value", digits: 3 } ] },
+  { id: "community", label: "Homesteading community", score: "community_score", weight: 2, raw: [
+    { field: "small_farms_per_1k", label: "Small farms (1-179 ac)", unit: "per 1,000 people", digits: 1 } ] },
+  { id: "tax", label: "No state income tax", score: "tax_score", weight: 2, raw: [
+    { field: "has_income_tax", label: "State income tax", unit: "", yesno: true } ] },
 ];
+
+// A county needs at least this many sub-scores for a total (SPEC: missing data).
+const MIN_SCORES = 8;
 
 // Light-to-dark green, one color per class (ColorBrewer "Greens", 5 classes).
 const COLORS = ["#edf8e9", "#bae4b3", "#74c476", "#31a354", "#006d2c"];
@@ -34,6 +53,7 @@ const propsById = new Map();
  * skipped and its weight shared among the rest (SPEC: missing data).
  */
 function totalScore(props) {
+  if ((props.n_scores ?? 0) < MIN_SCORES) return null;
   let sum = 0, weights = 0;
   for (const c of CRITERIA) {
     const s = props[c.score];
@@ -76,19 +96,25 @@ function renderLegend(values, breaks) {
     `${fmt(edges[i])} to ${fmt(edges[i + 1])}</div>`
   ).join("");
   document.getElementById("weights").textContent =
-    "Weights: " + CRITERIA.map((c) => `${c.label} ${c.weight}`).join(", ");
+    "Default weights: " + CRITERIA.map((c) => `${c.label} ${c.weight}`).join(", ") + ". Gray = insufficient data.";
 }
 
 const fmtNum = (v, digits) => (v === null || v === undefined ? "no data" : v.toFixed(digits));
+
+function fmtRaw(r, v) {
+  if (v === null || v === undefined) return "no data";
+  if (r.text) return v;
+  if (r.yesno) return v ? "yes" : "none";
+  if (r.money) return "$" + Math.round(v).toLocaleString() + (r.unit || "");
+  return `${Number(v).toLocaleString(undefined, { maximumFractionDigits: r.digits, minimumFractionDigits: r.digits })} ${r.unit}`;
+}
 
 function renderDetails(props) {
   const total = props.total;
   const weightSum = CRITERIA.filter((c) => props[c.score] != null).reduce((a, c) => a + c.weight, 0);
   const rows = CRITERIA.map((c) => {
     const s = props[c.score];
-    const raw = c.raw.map((r) =>
-      `<div class="raw">${r.label}: <b>${fmtNum(props[r.field], r.digits)}</b> ${props[r.field] == null ? "" : r.unit}</div>`
-    ).join("");
+    const raw = c.raw.map((r) => `<div class="raw">${r.label}: <b>${fmtRaw(r, props[r.field])}</b></div>`).join("");
     // Contribution = this criterion's share of the total score, in points.
     const contrib = s == null || weightSum === 0 ? null : (c.weight * s) / weightSum;
     return `<tr>
@@ -100,7 +126,7 @@ function renderDetails(props) {
   }).join("");
   document.getElementById("details").innerHTML = `
     <h2>${props.full_name}, ${props.state_abbr}</h2>
-    <div class="total">Total score: <b>${fmtNum(total, 0)}</b> / 100</div>
+    <div class="total">Total score: <b>${total === null ? "insufficient data" : fmtNum(total, 0) + " / 100"}</b></div>
     <table>
       <thead><tr><th>Criterion</th><th>Score</th><th>Weight</th><th>Points</th></tr></thead>
       <tbody>${rows}</tbody>
