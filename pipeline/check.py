@@ -71,12 +71,15 @@ def check_metrics(conn) -> None:
     # the largest (San Bernardino, CA) is ~20,100.
     ok(lo is not None and 1 <= lo and hi <= 21000,
        f"area range plausible: {lo:.0f} to {hi:.0f} sq mi")
-    # Our geometric area should roughly match the Census's own land+water figure.
-    worst = scalar(conn, """
-        SELECT max(abs(m.area_sqmi * 2589988.11 / (c.aland_m2 + c.awater_m2) - 1))
-        FROM counties c JOIN county_metrics m USING (geoid)""")
-    ok(worst is not None and worst < 0.10,
-       f"geometric area within 10% of Census land+water (worst {worst:.1%})")
+    # Our geometric area must fall between Census land-only area and land+water.
+    # The cartographic file keeps inland lakes but clips ocean and Great Lakes
+    # water, so coastal counties land near ALAND and inland ones near ALAND+AWATER.
+    bad = conn.execute(text("""
+        SELECT c.full_name || ', ' || c.state_abbr
+        FROM counties c JOIN county_metrics m USING (geoid)
+        WHERE m.area_sqmi * 2589988.11 < 0.97 * c.aland_m2
+           OR m.area_sqmi * 2589988.11 > 1.03 * (c.aland_m2 + c.awater_m2)""")).scalars().all()
+    ok(not bad, f"geometric area between Census land and land+water ({len(bad)} outside: {bad[:5]})")
 
 
 # Plausible ranges for raw metrics across CONUS (min, max).
