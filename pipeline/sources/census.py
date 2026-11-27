@@ -53,10 +53,11 @@ def load(engine: Engine, states: list[str]) -> int:
     gdf = read_counties(states)
     fips = sorted({CONUS_STATES[s] for s in states})
     with engine.begin() as conn:
-        # Delete metrics first because county_metrics references counties.
-        conn.execute(text(
-            "DELETE FROM county_metrics WHERE geoid IN "
-            "(SELECT geoid FROM counties WHERE statefp = ANY(:f))"), {"f": fips})
+        # Delete dependent rows first, because they reference counties (foreign keys).
+        for table in ("county_metrics", "zonal_values"):
+            conn.execute(text(
+                f"DELETE FROM {table} WHERE geoid IN "
+                "(SELECT geoid FROM counties WHERE statefp = ANY(:f))"), {"f": fips})
         conn.execute(text("DELETE FROM counties WHERE statefp = ANY(:f)"), {"f": fips})
         gdf.to_postgis("counties", conn, if_exists="append", index=False)
     log.info("Loaded %d counties for %s", len(gdf), ", ".join(states))

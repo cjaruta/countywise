@@ -24,3 +24,16 @@ CREATE TABLE IF NOT EXISTS county_metrics (
     area_sqmi       double precision,   -- total area incl. inland water, from geometry
     land_area_sqmi  double precision    -- land only, from Census ALAND
 );
+
+-- Long ("tidy") table of raster averages: one row per county per metric.
+-- Python fills it (pipeline/zonal.py); sql/metrics.sql pivots it into columns.
+CREATE TABLE IF NOT EXISTS zonal_values (
+    geoid   char(5) NOT NULL REFERENCES counties (geoid),
+    metric  text    NOT NULL,
+    value   double precision,          -- NULL = raster had no data over this county
+    PRIMARY KEY (geoid, metric)
+);
+
+-- Columns added milestone by milestone. ADD COLUMN IF NOT EXISTS keeps this
+-- file safe to re-run on an existing database.
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision;  -- #3, PRISM
