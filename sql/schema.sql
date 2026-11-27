@@ -101,3 +101,11 @@ CREATE TABLE IF NOT EXISTS source_values (
     value   double precision,
     PRIMARY KEY (geoid, metric)
 );
+
+-- Percentile rank (0-100, low to high) per county per metric (sql/percentiles.sql).
+CREATE TABLE IF NOT EXISTS county_pct (
+    geoid   char(5) NOT NULL REFERENCES counties (geoid),
+    metric  text    NOT NULL,
+    pct     double precision NOT NULL,
+    PRIMARY KEY (geoid, metric)
+);

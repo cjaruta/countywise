@@ -1,0 +1,218 @@
+// Homestead Scout scoring engine (runs in the browser).
+//
+// Inputs per county (from web/data/metrics.json):
+//   raw: the measured values (inches of rain, miles to town, ...)
+//   pct: percentile rank of each raw value, 0-100, LOW to HIGH, among loaded counties
+// Settings (the user's, starting from SPEC defaults below) say how to turn
+// those into 0-100 sub-scores, how much each criterion counts, and which
+// counties to filter out. sql/scores.sql computes the same defaults in the
+// pipeline; a browser test checks the two agree.
+//
+// Part modes:
+//   "higher": score = percentile                 (more is better)
+//   "lower":  score = 100 - percentile           (less is better)
+//   "band":   score from a curve of [value, score] points, straight lines in
+//             between, flat beyond the ends      (an ideal range)
+//   "bool":   score = 100 if value === good, else 0
+// A criterion's sub-score is the mix-weighted average of its parts that have data.
+
+const HS = {};
+
+HS.MIN_SCORES = 8; // a county needs this many of the 12 sub-scores for a total
+
+HS.DEFAULT_CRITERIA = [
+  { id: "solar", label: "Solar", weight: 5,
+    help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power.",
+    parts: [
+      { metric: "ghi_winter", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 2 },
+      { metric: "ghi_annual", label: "Annual sun", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 1 },
+    ] },
+  { id: "growing", label: "Growing season", weight: 4,
+    help: "Median days between the last spring and first fall freeze (32°F), 1991-2020.",
+    parts: [
+      { metric: "frost_free_days", label: "Frost-free days", unit: "days", digits: 0, mode: "higher", mix: 1 },
+    ] },
+  { id: "rain", label: "Rainfall", weight: 4,
+    help: "Average annual precipitation. Too dry means irrigation; too wet means mud and disease.",
+    parts: [
+      { metric: "precip_in", label: "Annual precipitation", unit: "in", digits: 1, mode: "band", mix: 1,
+        curve: [[10, 0], [20, 60], [30, 100], [55, 100], [80, 50], [110, 0]] },
+    ] },
+  { id: "soil", label: "Soil", weight: 4,
+    help: "Share of land suited to cultivation (capability class I-III) and rated prime farmland.",
+    parts: [
+      { metric: "pct_lcc_1_3", label: "Capability class I-III", unit: "% of land", digits: 0, mode: "higher", mix: 1 },
+      { metric: "pct_prime", label: "Prime farmland", unit: "% of land", digits: 0, mode: "higher", mix: 1 },
+    ] },
+  { id: "terrain", label: "Terrain", weight: 3,
+    help: "Gentle land you can work, and some hills for character and drainage.",
+    parts: [
+      { metric: "pct_gentle_slope", label: "Land under 15% slope", unit: "%", digits: 0, mode: "higher", mix: 1 },
+      { metric: "relief_m", label: "Relief (P10-P90 elevation)", unit: "m", digits: 0, mode: "band", mix: 1,
+        curve: [[0, 50], [60, 100], [400, 100], [800, 50], [1500, 0]] },
+    ] },
+  { id: "rural", label: "Rural and private", weight: 4,
+    help: "Fewer people per square mile, and a more rural county type.",
+    parts: [
+      { metric: "density_per_sqmi", label: "Population density", unit: "people/sq mi", digits: 0, mode: "lower", mix: 1 },
+      { metric: "rucc_2023", label: "Rural-urban code (1 metro, 9 rural)", unit: "", digits: 0, mode: "higher", mix: 1 },
+    ] },
+  { id: "remote", label: "Not too remote", weight: 3,
+    help: "How far a typical spot in the county is from a town of 10,000+ (straight line).",
+    parts: [
+      { metric: "miles_to_town", label: "Typical miles to a 10k+ town", unit: "mi", digits: 1, mode: "band", mix: 1,
+        curve: [[0, 30], [8, 100], [30, 100], [60, 50], [100, 0]] },
+    ],
+    extra: [{ field: "nearest_town", label: "Nearest town" }] },
+  { id: "migration", label: "Low in-migration", weight: 3,
+    help: "Population change since 2020. Fast growth usually means rising prices and crowding.",
+    parts: [
+      { metric: "pop_change_pct", label: "Population change 2020-2025", unit: "%", digits: 1, mode: "lower", mix: 1 },
+    ] },
+  { id: "cost", label: "Low cost", weight: 4,
+    help: "Median home value and farmland value per acre.",
+    parts: [
+      { metric: "home_value", label: "Median home value", unit: "$", digits: 0, mode: "lower", mix: 1 },
+      { metric: "farmland_value_acre", label: "Farmland value", unit: "$/acre", digits: 0, mode: "lower", mix: 1 },
+    ] },
+  { id: "hazard", label: "Natural hazards", weight: 3,
+    help: "Expected share of building value lost to natural hazards per year (FEMA).",
+    parts: [
+      { metric: "loss_rate_pct", label: "Yearly building loss rate", unit: "% of value", digits: 3, mode: "lower", mix: 1 },
+    ] },
+  { id: "community", label: "Homesteading community", weight: 2,
+    help: "Small farms (1-179 acres) per 1,000 residents.",
+    parts: [
+      { metric: "small_farms_per_1k", label: "Small farms", unit: "per 1,000 people", digits: 1, mode: "higher", mix: 1 },
+    ] },
+  { id: "tax", label: "No state income tax", weight: 2,
+    help: "Whether the state has a broad personal income tax.",
+    parts: [
+      { metric: "has_income_tax", label: "State income tax", unit: "", mode: "bool", good: false, mix: 1 },
+    ] },
+];
+
+HS.DEFAULT_FILTERS = [
+  { id: "noTax", label: "No state income tax only", metric: "has_income_tax", op: "is", value: false, enabled: false },
+  { id: "minFrost", label: "Frost-free days at least", metric: "frost_free_days", op: "min", value: 150, unit: "days", enabled: false },
+  { id: "maxDensity", label: "Density at most", metric: "density_per_sqmi", op: "max", value: 50, unit: "people/sq mi", enabled: false },
+  { id: "maxLoss", label: "Hazard loss rate at most", metric: "loss_rate_pct", op: "max", value: 0.15, unit: "%/yr", enabled: false },
+  { id: "maxHome", label: "Median home value at most", metric: "home_value", op: "max", value: 300000, unit: "$", enabled: false },
+];
+
+/** Deep copy of plain data (settings are plain objects and arrays). */
+HS.clone = (x) => JSON.parse(JSON.stringify(x));
+
+HS.defaultSettings = () => ({ version: 1, criteria: HS.clone(HS.DEFAULT_CRITERIA), filters: HS.clone(HS.DEFAULT_FILTERS) });
+
+/** Straight-line interpolation through [x, y] points; flat beyond the ends. Same as SQL piecewise(). */
+HS.piecewise = (x, curve) => {
+  const pts = [...curve].sort((a, b) => a[0] - b[0]);
+  if (x <= pts[0][0]) return pts[0][1];
+  for (let i = 1; i < pts.length; i++) {
+    if (x <= pts[i][0]) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i];
+      return x1 === x0 ? y1 : y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+  }
+  return pts[pts.length - 1][1];
+};
+
+/** Score one part for one county, or null if the county has no data for it. */
+HS.partScore = (part, county) => {
+  const raw = county.raw[part.metric];
+  if (raw === null || raw === undefined) return null;
+  switch (part.mode) {
+    case "higher": return county.pct[part.metric] ?? null;
+    case "lower": { const p = county.pct[part.metric]; return p === undefined ? null : 100 - p; }
+    case "band": return HS.piecewise(raw, part.curve);
+    case "bool": return raw === part.good ? 100 : 0;
+    default: return null;
+  }
+};
+
+/** A criterion's 0-100 sub-score: mix-weighted average of parts with data. */
+HS.criterionScore = (crit, county) => {
+  let sum = 0, mix = 0;
+  for (const part of crit.parts) {
+    const s = HS.partScore(part, county);
+    if (s === null || !(part.mix > 0)) continue;
+    sum += part.mix * s;
+    mix += part.mix;
+  }
+  return mix > 0 ? sum / mix : null;
+};
+
+/** Does the county pass every enabled filter? Missing data fails an enabled filter. */
+HS.passesFilters = (filters, county) => filters.every((f) => {
+  if (!f.enabled) return true;
+  const v = county.raw[f.metric];
+  if (v === null || v === undefined) return false;
+  if (f.op === "is") return v === f.value;
+  if (f.op === "min") return v >= f.value;
+  if (f.op === "max") return v <= f.value;
+  return true;
+});
+
+/**
+ * Score one county with the given settings.
+ * Returns { subs: {id: score|null}, total: number|null, nScores, passes }.
+ * Total = weighted average of sub-scores that exist (missing ones' weight is
+ * shared out), or null if fewer than MIN_SCORES of the 12 have data.
+ */
+HS.scoreCounty = (settings, county) => {
+  const subs = {};
+  let sum = 0, weights = 0, nScores = 0;
+  for (const crit of settings.criteria) {
+    const s = HS.criterionScore(crit, county);
+    subs[crit.id] = s;
+    if (s === null) continue;
+    nScores++;
+    if (crit.weight > 0) { sum += crit.weight * s; weights += crit.weight; }
+  }
+  const total = nScores >= HS.MIN_SCORES && weights > 0 ? sum / weights : null;
+  return { subs, total, nScores, passes: HS.passesFilters(settings.filters, county) };
+};
+
+/** Merge saved settings onto current defaults by id, so new criteria/fields still appear. */
+HS.mergeSettings = (saved) => {
+  const base = HS.defaultSettings();
+  if (!saved || saved.version !== base.version) return base;
+  for (const crit of base.criteria) {
+    const s = (saved.criteria || []).find((c) => c.id === crit.id);
+    if (!s) continue;
+    if (typeof s.weight === "number") crit.weight = s.weight;
+    for (const part of crit.parts) {
+      const sp = (s.parts || []).find((p) => p.metric === part.metric);
+      if (!sp) continue;
+      for (const k of ["mode", "mix", "curve", "good"]) if (sp[k] !== undefined) part[k] = sp[k];
+    }
+  }
+  for (const f of base.filters) {
+    const s = (saved.filters || []).find((x) => x.id === f.id);
+    if (s) { f.enabled = !!s.enabled; if (s.value !== undefined) f.value = s.value; }
+  }
+  return base;
+};
+
+/** A default ideal-range curve for a metric that has none: 100 between its 25th and 75th percentiles. */
+HS.defaultCurve = (values) => {
+  const v = values.filter((x) => x !== null && x !== undefined).sort((a, b) => a - b);
+  const q = (p) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
+  return [[q(0.05), 0], [q(0.25), 100], [q(0.75), 100], [q(0.95), 0]];
+};
+
+/** One-line plain-English description of how a part is scored. */
+HS.describePart = (part) => {
+  const fmt = (x) => Number(x).toLocaleString(undefined, { maximumFractionDigits: 3 });
+  switch (part.mode) {
+    case "higher": return "More is better (percentile)";
+    case "lower": return "Less is better (percentile)";
+    case "bool": return part.good === false ? "Better without it" : "Better with it";
+    case "band": {
+      const full = part.curve.filter(([, y]) => y >= 100).map(([x]) => x);
+      return full.length ? `Ideal: ${fmt(Math.min(...full))} to ${fmt(Math.max(...full))} ${part.unit}` : "Custom curve";
+    }
+    default: return "";
+  }
+};

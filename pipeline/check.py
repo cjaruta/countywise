@@ -15,7 +15,7 @@ import rasterio
 from sqlalchemy import text
 
 from pipeline.db import get_engine
-from pipeline.export import OUT_PATH
+from pipeline.export import METRICS_PATH, OUT_PATH, SCORES as EXPORT_SCORES
 from pipeline.sources import gridmet, nsrdb
 
 # Known county counts per state (2025 Census). Add states as milestones add them.
@@ -210,8 +210,17 @@ def check_export(conn) -> None:
                         {"s": sorted(states)}).scalar()
     ok(len(feats) == db_n and len(feats) > 0,
        f"{OUT_PATH}: {len(feats)} features ({db_n} in database for exported states)")
-    ok(all(f["geometry"] and f["properties"].get("land_area_sqmi") is not None for f in feats),
-       "every exported feature has geometry and land_area_sqmi")
+    ok(all(f["geometry"] and f["properties"].get("full_name") for f in feats),
+       "every exported feature has geometry and a name")
+    if not METRICS_PATH.exists():
+        ok(False, f"{METRICS_PATH} exists")
+        return
+    metrics = json.loads(METRICS_PATH.read_text())["counties"]
+    shape_ids = {f["properties"]["geoid"] for f in feats}
+    ok(set(metrics) == shape_ids, f"{METRICS_PATH}: same {len(metrics)} counties as the shapes file")
+    pcts = [v for c in metrics.values() for v in c["pct"].values()]
+    ok(pcts and min(pcts) >= 0 and max(pcts) <= 100, f"percentiles within 0-100 ({len(pcts)} values)")
+    ok(all(set(c["ref"]) == set(EXPORT_SCORES) for c in metrics.values()), "every county has all 12 reference scores")
 
 
 def main() -> int:

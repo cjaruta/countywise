@@ -8,17 +8,76 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="map"></div>
-  <div id="panel">
-    <h1>Homestead Scout</h1>
-    <p class="sub">Homestead score (0-100)</p>
-    <div id="legend"></div>
-    <p id="weights" class="note"></p>
-    <div id="details" hidden></div>
-    <p class="note hint">Click a county for details.</p>
-  </div>
+  <aside id="sidebar">
+    <header>
+      <h1>Homestead Scout</h1>
+      <p class="sub">Score U.S. counties for homesteading your way.</p>
+    </header>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="scoring">Scoring</button>
+      <button class="tab" data-tab="filters">Filters</button>
+      <button class="tab" data-tab="top">Top 20</button>
+      <button class="tab" data-tab="about">About</button>
+    </nav>
+
+    <section id="tab-scoring" class="tab-body">
+      <div class="toolbar">
+        <span class="hint">Weight = how much it counts (0 = ignore). Open "How it's scored" to change what good means.</span>
+        <button id="reset" class="small">Reset to defaults</button>
+      </div>
+      <div id="criteria"></div>
+    </section>
+
+    <section id="tab-filters" class="tab-body" hidden>
+      <p class="hint">Counties that fail an active filter turn light gray. Missing data counts as failing.</p>
+      <div id="filters"></div>
+      <p id="filter-count" class="hint"></p>
+    </section>
+
+    <section id="tab-top" class="tab-body" hidden>
+      <p class="hint">Best counties for your current settings and filters. Click to zoom.</p>
+      <ol id="top-list"></ol>
+    </section>
+
+    <section id="tab-about" class="tab-body" hidden>
+      <h2>How it works</h2>
+      <p>Each county gets a 0-100 sub-score on 12 criteria. "More/less is better" criteria use
+        <b>percentile rank</b>: a 90 means better than 90% of the counties loaded. "Ideal range"
+        criteria use a fixed curve you can edit. Your total is the weighted average of the sub-scores.
+        Missing data is skipped and its weight shared out; a county needs 8 of 12 for a total.</p>
+      <p>Counties are averages: big or mountainous counties hide a lot of variation inside them.</p>
+      <h2>Data sources</h2>
+      <div class="table-wrap">
+      <table class="sources">
+        <thead><tr><th>Criterion</th><th>Source</th><th>Years</th><th>License</th></tr></thead>
+        <tbody>
+          <tr><td>Counties</td><td><a href="https://www2.census.gov/geo/tiger/GENZ2025/shp/" target="_blank" rel="noopener">Census cartographic boundaries</a></td><td>2025</td><td>Public domain</td></tr>
+          <tr><td>Solar</td><td><a href="https://web.archive.org/web/20201017065555/https://www.nrel.gov/gis/assets/data/nsrdbv3_ghi.zip" target="_blank" rel="noopener">NSRDB PSM v3 GHI</a> (NREL, archived copy); Sengupta et al. 2018</td><td>1998-2016</td><td>U.S. Gov. work</td></tr>
+          <tr><td>Growing season</td><td><a href="https://www.climatologylab.org/gridmet.html" target="_blank" rel="noopener">gridMET</a> daily min temperature; checked against <a href="https://www.ncei.noaa.gov/data/normals-annualseasonal/1991-2020/" target="_blank" rel="noopener">NOAA normals</a></td><td>1991-2020</td><td>CC0 / public domain</td></tr>
+          <tr><td>Rainfall</td><td><a href="https://prism.oregonstate.edu" target="_blank" rel="noopener">PRISM Group, Oregon State University</a>, accessed Nov 2026</td><td>1991-2020</td><td>Free with attribution</td></tr>
+          <tr><td>Soil</td><td><a href="https://sdmdataaccess.sc.egov.usda.gov/" target="_blank" rel="noopener">USDA NRCS SSURGO</a> (Soil Data Access)</td><td>current</td><td>Public domain</td></tr>
+          <tr><td>Terrain</td><td><a href="https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer" target="_blank" rel="noopener">USGS 3DEP</a> elevation, 60 m</td><td>current</td><td>Public domain</td></tr>
+          <tr><td>Rural, migration</td><td><a href="https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/" target="_blank" rel="noopener">Census Population Estimates</a>; <a href="https://www.ers.usda.gov/data-products/rural-urban-continuum-codes" target="_blank" rel="noopener">USDA ERS Rural-Urban Codes</a></td><td>2020-2025; 2023</td><td>Public domain</td></tr>
+          <tr><td>Remoteness</td><td><a href="https://www2.census.gov/geo/tiger/GENZ2020/shp/" target="_blank" rel="noopener">Census 2020 urban areas</a> (10k+)</td><td>2020</td><td>Public domain</td></tr>
+          <tr><td>Cost</td><td><a href="https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/" target="_blank" rel="noopener">ACS 5-year B25077</a>; <a href="https://www.nass.usda.gov/datasets" target="_blank" rel="noopener">USDA Census of Agriculture</a></td><td>2020-2024; 2022</td><td>Public domain</td></tr>
+          <tr><td>Hazards</td><td><a href="https://www.fema.gov/about/openfema/data-sets/national-risk-index-data" target="_blank" rel="noopener">FEMA National Risk Index</a> v1.20</td><td>Dec 2025</td><td>Public domain</td></tr>
+          <tr><td>Community</td><td><a href="https://www.nass.usda.gov/datasets" target="_blank" rel="noopener">USDA Census of Agriculture</a></td><td>2022</td><td>Public domain</td></tr>
+          <tr><td>Income tax</td><td>Static table</td><td>2026</td><td>n/a</td></tr>
+          <tr><td>Basemap</td><td><a href="https://openfreemap.org/" target="_blank" rel="noopener">OpenFreeMap</a>, OpenMapTiles, OpenStreetMap contributors</td><td>current</td><td>ODbL / CC-BY</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <p id="data-note" class="hint"></p>
+    </section>
+  </aside>
+
+  <main id="map"></main>
+  <div id="legend"></div>
+  <div id="details" hidden></div>
   <div id="tooltip" hidden></div>
+
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script src="scoring.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

@@ -1,12 +1,11 @@
 -- Turn raw metrics into 0-100 sub-scores.
 --
--- PERCENTILE parts: score = share of counties this county beats, 0-100.
--- Percentile rank ignores units and is not thrown off by extreme outliers.
--- Ties get the AVERAGE of the ranks they span:
---     pct = (rank - 1 + (ties - 1) / 2) / (n - 1) * 100
--- "Lower is better" metrics are negated first, so higher always wins.
--- Counties with a NULL metric are left out of n and get a NULL part.
--- Percentiles are relative to whatever counties are loaded.
+-- This file is the DEFAULT scoring profile (SPEC). The browser can re-score
+-- with the user's own settings from the same inputs (web/scoring.js), and a
+-- browser test checks that its defaults reproduce these numbers.
+--
+-- PERCENTILE parts: share of counties this county beats, 0-100, from
+-- county_pct (sql/percentiles.sql). "Lower is better" parts use 100 - pct.
 --
 -- BAND parts: fixed curves via piecewise() (sql/functions.sql), for metrics
 -- where "good" is a range. The curve points below are the tuning knobs.
@@ -15,53 +14,29 @@
 
 TRUNCATE county_scores;
 
-WITH long AS (
-    -- One row per county per percentile metric: (geoid, metric, value),
-    -- with "lower is better" metrics negated.
-    SELECT geoid, m.metric, m.value
-    FROM county_metrics,
-    LATERAL (VALUES
-        ('ghi_winter',       ghi_winter),
-        ('ghi_annual',       ghi_annual),
-        ('frost_free_days',  frost_free_days),
-        ('pct_lcc_1_3',      pct_lcc_1_3),
-        ('pct_prime',        pct_prime),
-        ('pct_gentle_slope', pct_gentle_slope),
-        ('density',          -density_per_sqmi),     -- lower better
-        ('rucc',             rucc_2023),             -- higher = more rural = better
-        ('pop_change',       -pop_change_pct),       -- lower better
-        ('home_value',       -home_value),           -- lower better
-        ('farmland_value',   -farmland_value_acre),  -- lower better
-        ('loss_rate',        -loss_rate_pct),        -- lower better
-        ('small_farms',      small_farms_per_1k)
-    ) AS m(metric, value)
-    WHERE m.value IS NOT NULL
-),
-ranked AS (
-    SELECT geoid, metric,
-           (rank() OVER (PARTITION BY metric ORDER BY value) - 1
-            + (count(*) OVER (PARTITION BY metric, value) - 1) / 2.0)
-           / NULLIF(count(*) OVER (PARTITION BY metric) - 1, 0) * 100 AS pct
-    FROM long
+WITH lh AS (
+    -- Percentiles come from sql/percentiles.sql (low-to-high). For "lower is
+    -- better" metrics the default profile uses 100 - pct.
+    SELECT geoid, metric, pct FROM county_pct
 ),
 p AS (
-    -- Back to one row per county, one column per percentile.
+    -- One row per county, one column per percentile part (direction applied).
     SELECT c.geoid,
-           max(r.pct) FILTER (WHERE r.metric = 'ghi_winter')       AS winter,
-           max(r.pct) FILTER (WHERE r.metric = 'ghi_annual')       AS annual,
-           max(r.pct) FILTER (WHERE r.metric = 'frost_free_days')  AS ffd,
-           max(r.pct) FILTER (WHERE r.metric = 'pct_lcc_1_3')      AS lcc,
-           max(r.pct) FILTER (WHERE r.metric = 'pct_prime')        AS prime,
-           max(r.pct) FILTER (WHERE r.metric = 'pct_gentle_slope') AS gentle,
-           max(r.pct) FILTER (WHERE r.metric = 'density')          AS density,
-           max(r.pct) FILTER (WHERE r.metric = 'rucc')             AS rucc,
-           max(r.pct) FILTER (WHERE r.metric = 'pop_change')       AS pop_change,
-           max(r.pct) FILTER (WHERE r.metric = 'home_value')       AS home,
-           max(r.pct) FILTER (WHERE r.metric = 'farmland_value')   AS farmland,
-           max(r.pct) FILTER (WHERE r.metric = 'loss_rate')        AS loss,
-           max(r.pct) FILTER (WHERE r.metric = 'small_farms')      AS farms
+           max(lh.pct)       FILTER (WHERE lh.metric = 'ghi_winter')          AS winter,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'ghi_annual')          AS annual,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'frost_free_days')     AS ffd,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_lcc_1_3')         AS lcc,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_prime')           AS prime,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_gentle_slope')    AS gentle,
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'density_per_sqmi')    AS density,   -- lower better
+           max(lh.pct)       FILTER (WHERE lh.metric = 'rucc_2023')           AS rucc,      -- higher = more rural
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'pop_change_pct')      AS pop_change,
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'home_value')          AS home,
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'farmland_value_acre') AS farmland,
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'loss_rate_pct')       AS loss,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'small_farms_per_1k')  AS farms
     FROM counties c
-    LEFT JOIN ranked r USING (geoid)
+    LEFT JOIN lh USING (geoid)
     GROUP BY c.geoid
 ),
 s AS (

@@ -1,10 +1,23 @@
-"""Write county shapes + metrics to web/data/ for the static site."""
+"""Write the static site's data files to web/data/.
 
+Two files, joined in the browser by geoid:
+- counties.geojson: shapes plus name and state (what the map draws).
+- metrics.json: per county, the raw values, their percentile ranks (0-100,
+  low to high), and the reference sub-scores of the default profile. The
+  browser turns raw values + percentiles into sub-scores using the user's own
+  scoring settings (web/scoring.js).
+Keeping numbers out of the shapes file means M5 can swap the shapes for
+PMTiles without touching the scoring data.
+"""
+
+import datetime as dt
 import json
 import logging
+import math
 from pathlib import Path
 
 import geopandas as gpd
+import pandas as pd
 from sqlalchemy import Engine
 
 from pipeline.states import CONUS_STATES
@@ -12,49 +25,79 @@ from pipeline.states import CONUS_STATES
 log = logging.getLogger(__name__)
 
 OUT_PATH = Path("web/data/counties.geojson")
+METRICS_PATH = Path("web/data/metrics.json")
 
-QUERY = """
-SELECT c.geoid, c.name, c.full_name, c.state_abbr,
-       m.land_area_sqmi,
-       -- Raw values the click panel shows
-       m.ghi_annual, m.ghi_winter, m.frost_free_days, m.precip_in,
-       m.pct_lcc_1_3, m.pct_prime, m.pct_gentle_slope, m.relief_m,
-       m.density_per_sqmi, m.rucc_2023, m.miles_to_town, m.nearest_town,
-       m.pop_change_pct, m.home_value, m.farmland_value_acre, m.loss_rate_pct,
-       m.small_farms_per_1k, m.has_income_tax,
-       -- 0-100 sub-scores; the browser combines them with the user's weights
-       s.solar_score, s.growing_score, s.rain_score, s.soil_score, s.terrain_score,
-       s.rural_score, s.remote_score, s.migration_score, s.cost_score, s.hazard_score,
-       s.community_score, s.tax_score, s.n_scores,
-       c.geom
-FROM counties c
-JOIN county_metrics m USING (geoid)
-LEFT JOIN county_scores s USING (geoid)
-WHERE c.statefp = ANY(%(fips)s)
-ORDER BY c.geoid
+SHAPES_QUERY = """
+SELECT geoid, full_name, state_abbr, geom
+FROM counties WHERE statefp = ANY(%(fips)s) ORDER BY geoid
 """
 
-# Decimal places kept per column in the web file (fewer digits = smaller file).
-DECIMALS = {"ghi_annual": 2, "ghi_winter": 2, "loss_rate_pct": 3, "precip_in": 1, "pop_change_pct": 1,
-            "small_farms_per_1k": 2, "miles_to_town": 1, "land_area_sqmi": 0}
+# Raw metrics shipped to the browser, with decimal places kept.
+RAW = {
+    # Band metrics (precip, relief, miles) keep extra digits so the browser's
+    # curve scores match the SQL reference to within a few hundredths.
+    "ghi_annual": 2, "ghi_winter": 2, "frost_free_days": 0, "precip_in": 2,
+    "pct_lcc_1_3": 1, "pct_prime": 1, "pct_gentle_slope": 1, "relief_m": 1,
+    "density_per_sqmi": 1, "rucc_2023": 0, "miles_to_town": 2, "pop_change_pct": 2,
+    "home_value": 0, "farmland_value_acre": 0, "loss_rate_pct": 4, "small_farms_per_1k": 2,
+    "land_area_sqmi": 0,
+}
+SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
+          "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score"]
+
+
+def _clean(v, digits=None):
+    """JSON-safe value: NaN/None -> None, floats rounded."""
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return None
+    if digits is not None:
+        return round(float(v), digits) if digits else int(round(float(v)))
+    return v
 
 
 def export(engine: Engine, states: list[str]) -> Path:
-    """Export the requested states as one GeoJSON file.
-
-    Coordinates are rounded to 5 decimals (about 1 m), which is far finer than
-    a 1:500k source and roughly halves the file size.
-    """
+    """Write counties.geojson (shapes) and metrics.json (numbers) for the states."""
     fips = [CONUS_STATES[s] for s in states]
-    gdf = gpd.read_postgis(QUERY, engine, geom_col="geom", params={"fips": fips})
-    for col in gdf.select_dtypes("float").columns:
-        gdf[col] = gdf[col].round(DECIMALS.get(col, 1 if col.endswith("_score") else 0))
+    write_shapes(engine, fips)
+    write_metrics(engine, fips, states)
+    return OUT_PATH
+
+
+def write_shapes(engine: Engine, fips: list[str]) -> None:
+    """Shapes with coordinates rounded to 5 decimals (about 1 m)."""
+    gdf = gpd.read_postgis(SHAPES_QUERY, engine, geom_col="geom", params={"fips": fips})
     data = json.loads(gdf.to_json(drop_id=True, to_wgs84=True))
     data["features"] = [_round_feature(f) for f in data["features"]]
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
     OUT_PATH.write_text(json.dumps(data, separators=(",", ":")))
     log.info("Wrote %s: %d counties, %.2f MB", OUT_PATH, len(gdf), OUT_PATH.stat().st_size / 1e6)
-    return OUT_PATH
+
+
+def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
+    """Raw values, percentiles, and reference scores keyed by geoid."""
+    with engine.connect() as conn:
+        m = pd.read_sql(
+            "SELECT c.geoid, m.*, s.* FROM counties c JOIN county_metrics m USING (geoid) "
+            "LEFT JOIN county_scores s USING (geoid) WHERE c.statefp = ANY(%(f)s)",
+            conn, params={"f": fips})
+        m = m.loc[:, ~m.columns.duplicated()].set_index("geoid")
+        pct = pd.read_sql("SELECT p.geoid, p.metric, p.pct FROM county_pct p JOIN counties c USING (geoid) "
+                          "WHERE c.statefp = ANY(%(f)s)", conn, params={"f": fips})
+    pct_by = pct.pivot(index="geoid", columns="metric", values="pct")
+    counties = {}
+    for geoid, row in m.iterrows():
+        raw = {k: _clean(row[k], d) for k, d in RAW.items()}
+        raw["nearest_town"] = _clean(row["nearest_town"])
+        raw["has_income_tax"] = None if pd.isna(row["has_income_tax"]) else bool(row["has_income_tax"])
+        p = pct_by.loc[geoid].dropna().round(2).to_dict() if geoid in pct_by.index else {}
+        counties[geoid] = {
+            "raw": raw,
+            "pct": p,
+            "ref": {k: _clean(row[k], 2) for k in SCORES},
+        }
+    out = {"generated": dt.date.today().isoformat(), "states": states, "counties": counties}
+    METRICS_PATH.write_text(json.dumps(out, separators=(",", ":")))
+    log.info("Wrote %s: %d counties, %.2f MB", METRICS_PATH, len(counties), METRICS_PATH.stat().st_size / 1e6)
 
 
 def _round_feature(feature: dict) -> dict:
