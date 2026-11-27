@@ -16,6 +16,7 @@ WITH z AS (
     SELECT geoid,
            max(value) FILTER (WHERE metric = 'precip_in')  AS precip_in,
            max(value) FILTER (WHERE metric = 'ghi_annual') AS ghi_annual,
+           max(value) FILTER (WHERE metric = 'frost_free_days') AS frost_free_days,
            -- Winter = Dec-Feb, each month weighted by its length in days
            -- (February averages 28.25 days counting leap years).
            (31 * max(value) FILTER (WHERE metric = 'ghi_dec')
@@ -24,13 +25,14 @@ WITH z AS (
     FROM zonal_values
     GROUP BY geoid
 )
-INSERT INTO county_metrics (geoid, area_sqmi, land_area_sqmi, precip_in, ghi_annual, ghi_winter)
+INSERT INTO county_metrics (geoid, area_sqmi, land_area_sqmi, precip_in, ghi_annual, ghi_winter, frost_free_days)
 SELECT c.geoid,
        ST_Area(ST_Transform(c.geom, 5070)) / 2589988.11,
        c.aland_m2 / 2589988.11,
        z.precip_in,
        z.ghi_annual,
-       z.ghi_winter
+       z.ghi_winter,
+       z.frost_free_days
 FROM counties c
 LEFT JOIN z USING (geoid)
 ON CONFLICT (geoid) DO UPDATE
@@ -38,4 +40,5 @@ ON CONFLICT (geoid) DO UPDATE
         land_area_sqmi = EXCLUDED.land_area_sqmi,
         precip_in      = EXCLUDED.precip_in,
         ghi_annual     = EXCLUDED.ghi_annual,
-        ghi_winter     = EXCLUDED.ghi_winter;
+        ghi_winter     = EXCLUDED.ghi_winter,
+        frost_free_days = EXCLUDED.frost_free_days;

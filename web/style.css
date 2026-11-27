@@ -18,3 +18,15 @@ html, body { margin: 0; height: 100%; font: 14px/1.4 system-ui, sans-serif; colo
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); white-space: nowrap;
 }
 #tooltip .name { font-weight: 600; }
+
+#panel { max-width: 330px; max-height: calc(100vh - 48px); overflow-y: auto; }
+.note { color: #666; font-size: 12px; margin: 6px 0 0; }
+#details { border-top: 1px solid #ddd; margin-top: 10px; padding-top: 8px; }
+#details h2 { font-size: 16px; margin: 0 0 4px; }
+#details .total { font-size: 15px; margin-bottom: 6px; }
+#details table { border-collapse: collapse; width: 100%; font-size: 13px; }
+#details th { text-align: left; font-weight: 600; color: #555; border-bottom: 1px solid #ddd; padding: 3px 4px; }
+#details td { vertical-align: top; padding: 4px; border-bottom: 1px solid #f0f0f0; }
+#details td.num, #details th:not(:first-child) { text-align: right; white-space: nowrap; }
+#details .crit { font-weight: 600; }
+#details .raw { color: #555; font-size: 12px; }

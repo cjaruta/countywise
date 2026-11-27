@@ -6,5 +6,6 @@ from pipeline.sql import run_sql_file
 
 
 def build(engine: Engine) -> None:
-    """Compute every metric. Each criterion adds its own SQL file in later milestones."""
+    """Pivot raw metrics into county_metrics, then compute 0-100 sub-scores."""
     run_sql_file(engine, "metrics.sql")
+    run_sql_file(engine, "scores.sql")

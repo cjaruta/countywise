@@ -54,7 +54,7 @@ def load(engine: Engine, states: list[str]) -> int:
     fips = sorted({CONUS_STATES[s] for s in states})
     with engine.begin() as conn:
         # Delete dependent rows first, because they reference counties (foreign keys).
-        for table in ("county_metrics", "zonal_values"):
+        for table in ("county_scores", "county_metrics", "zonal_values"):
             conn.execute(text(
                 f"DELETE FROM {table} WHERE geoid IN "
                 "(SELECT geoid FROM counties WHERE statefp = ANY(:f))"), {"f": fips})

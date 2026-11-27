@@ -17,9 +17,19 @@ QUERY = """
 SELECT c.geoid, c.name, c.full_name, c.state_abbr,
        round(m.land_area_sqmi::numeric, 1)::float AS land_area_sqmi,
        round(m.area_sqmi::numeric, 1)::float AS area_sqmi,
+       -- Raw values (rounded for display and file size)
+       round(m.ghi_annual::numeric, 2)::float AS ghi_annual,
+       round(m.ghi_winter::numeric, 2)::float AS ghi_winter,
+       round(m.frost_free_days::numeric, 0)::float AS frost_free_days,
+       round(m.precip_in::numeric, 1)::float AS precip_in,
+       -- 0-100 sub-scores; the browser combines them with the user's weights
+       round(s.solar_score::numeric, 1)::float AS solar_score,
+       round(s.growing_score::numeric, 1)::float AS growing_score,
+       round(s.rain_score::numeric, 1)::float AS rain_score,
        c.geom
 FROM counties c
 JOIN county_metrics m USING (geoid)
+LEFT JOIN county_scores s USING (geoid)
 WHERE c.statefp = ANY(%(fips)s)
 ORDER BY c.geoid
 """

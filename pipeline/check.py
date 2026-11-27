@@ -10,10 +10,13 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+import rasterio
 from sqlalchemy import text
 
 from pipeline.db import get_engine
 from pipeline.export import OUT_PATH
+from pipeline.sources import gridmet, nsrdb
 
 # Known county counts per state (2025 Census). Add states as milestones add them.
 EXPECTED_COUNTIES = {"TN": 95, "ME": 16, "WA": 39, "PA": 67, "NH": 10, "OH": 88}
@@ -76,6 +79,89 @@ def check_metrics(conn) -> None:
        f"geometric area within 10% of Census land+water (worst {worst:.1%})")
 
 
+# Plausible ranges for raw metrics across CONUS (min, max).
+RANGES = {
+    "precip_in": (3, 200),          # Death Valley ~2 in at a point; Olympics ~140 in county mean
+    "ghi_annual": (3, 6.5),         # kWh/m2/day
+    "ghi_winter": (0.8, 4.5),
+    "frost_free_days": (30, 366),
+}
+
+
+def check_climate(conn) -> None:
+    """M2 metrics: present, in range, and every sub-score in 0-100."""
+    for col, (lo, hi) in RANGES.items():
+        n_null, vmin, vmax = conn.execute(text(
+            f"SELECT count(*) FILTER (WHERE {col} IS NULL), min({col}), max({col}) FROM county_metrics")).one()
+        ok(n_null == 0, f"{col}: no nulls ({n_null} null)")
+        if vmin is not None:
+            ok(lo <= vmin and vmax <= hi, f"{col} range {vmin:.2f} to {vmax:.2f} within [{lo}, {hi}]")
+    for col in ("solar_score", "growing_score", "rain_score"):
+        n_null, vmin, vmax = conn.execute(text(
+            f"SELECT count(*) FILTER (WHERE {col} IS NULL), min({col}), max({col}) FROM county_scores")).one()
+        ok(n_null == 0 and vmin is not None and 0 <= vmin and vmax <= 100,
+           f"{col}: no nulls, range {vmin:.0f} to {vmax:.0f}")
+    n_scores = scalar(conn, "SELECT count(*) FROM county_scores")
+    n_counties = scalar(conn, "SELECT count(*) FROM counties")
+    ok(n_scores == n_counties, f"county_scores has a row per county ({n_scores}/{n_counties})")
+
+
+def check_frost_vs_noaa(conn) -> None:
+    """Compare our national frost-free grid with NOAA station medians (the answer key).
+
+    A station is a point (often in a valley or town); a grid cell averages 4 km
+    of terrain, so some scatter is expected. We bound the median error and bias.
+    """
+    if not gridmet.OUT.exists():
+        ok(False, f"{gridmet.OUT} exists")
+        return
+    rows = conn.execute(text(
+        "SELECT ST_X(geom), ST_Y(geom), gsl_days FROM noaa_frost_stations")).all()
+    if not rows:
+        ok(False, "noaa_frost_stations has rows")
+        return
+    with rasterio.open(gridmet.OUT) as src:
+        grid = np.array([v[0] for v in src.sample([(x, y) for x, y, _ in rows])], dtype=float)
+    noaa = np.array([r[2] for r in rows], dtype=float)
+    keep = ~np.isnan(grid)
+    err = grid[keep] - noaa[keep]
+    mae, bias = np.median(np.abs(err)), np.median(err)
+    within = np.mean(np.abs(err) <= 21) * 100
+    ok(mae <= 15 and abs(bias) <= 10,
+       f"frost-free days vs {keep.sum()} NOAA stations: median abs error {mae:.0f} days, "
+       f"median bias {bias:+.0f}, {within:.0f}% within 3 weeks")
+
+
+def check_solar_vs_power(conn) -> None:
+    """Annual GHI should be within 15% of NASA POWER at the cached spot points."""
+    for geoid in nsrdb.SPOT_POINTS:
+        ours = scalar(conn, f"SELECT ghi_annual FROM county_metrics WHERE geoid = '{geoid}'")
+        power = nsrdb.power_annual_ghi(geoid)
+        if ours is None or power is None:
+            continue  # county not loaded in this run
+        name = scalar(conn, f"SELECT full_name || ', ' || state_abbr FROM counties WHERE geoid = '{geoid}'")
+        ok(abs(ours / power - 1) <= 0.15,
+           f"{name} annual GHI {ours:.2f} vs NASA POWER {power:.2f} ({ours / power - 1:+.0%})")
+
+
+def check_spec_spots(conn) -> None:
+    """SPEC spot checks. Each runs only when the counties it needs are loaded."""
+    def score(geoid, col):
+        return scalar(conn, f"SELECT {col} FROM county_scores WHERE geoid = '{geoid}'")
+
+    for geoid in ("47155", "23029"):  # Sevier TN, Washington ME: no null scores
+        if scalar(conn, f"SELECT count(*) FROM counties WHERE geoid = '{geoid}'"):
+            nulls = scalar(conn, f"SELECT num_nulls(solar_score, growing_score, rain_score) "
+                                 f"FROM county_scores WHERE geoid = '{geoid}'")
+            ok(nulls == 0, f"spot: {geoid} has no null scores")
+    rain = score("04013", "rain_score")  # Maricopa AZ: desert
+    if rain is not None:
+        ok(rain < 30, f"spot: Maricopa AZ rain score is low ({rain:.0f})")
+    me, tn = score("23003", "growing_score"), score("47155", "growing_score")  # Aroostook ME vs Sevier TN
+    if me is not None and tn is not None:
+        ok(me < tn, f"spot: Aroostook ME growing score {me:.0f} < Sevier TN {tn:.0f}")
+
+
 def check_export(conn) -> None:
     """The web file exists and matches the database."""
     if not OUT_PATH.exists():
@@ -99,6 +185,10 @@ def main() -> int:
             check_database(conn)
             check_counties(conn)
             check_metrics(conn)
+            check_climate(conn)
+            check_frost_vs_noaa(conn)
+            check_solar_vs_power(conn)
+            check_spec_spots(conn)
             check_export(conn)
     except Exception as exc:  # report any failure plainly, then fail the make target
         print(f"[FAIL] {exc}")

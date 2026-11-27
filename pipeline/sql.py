@@ -14,6 +14,8 @@ def run_sql_file(engine: Engine, name: str) -> None:
     """Execute every statement in sql/<name> inside one transaction."""
     path = SQL_DIR / name
     log.info("Running %s", path)
-    # exec_driver_sql sends the file as-is, so multi-statement files work.
+    # Hand the file to psycopg directly with no parameters. That way '%' in the
+    # SQL (e.g. "90%" in a comment, or the modulo operator) is never mistaken
+    # for a parameter placeholder, and multi-statement files work.
     with engine.begin() as conn:
-        conn.exec_driver_sql(path.read_text())
+        conn.connection.driver_connection.execute(path.read_text())

@@ -39,3 +39,21 @@ CREATE TABLE IF NOT EXISTS zonal_values (
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision;   -- #3, PRISM
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_annual double precision;  -- #1, NSRDB kWh/m2/day
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_winter double precision;  -- #1, Dec-Feb
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS frost_free_days double precision;  -- #2, gridMET
+
+-- NOAA station normals, used only to validate our frost-free days grid.
+CREATE TABLE IF NOT EXISTS noaa_frost_stations (
+    station_id  text PRIMARY KEY,
+    name        text,
+    gsl_days    double precision NOT NULL,  -- median days between 32 F freezes
+    geom        geometry(Point, 4326) NOT NULL
+);
+
+-- 0-100 sub-scores, one column per criterion. Kept separate from raw metrics
+-- so it is obvious which numbers are measurements and which are judgments.
+CREATE TABLE IF NOT EXISTS county_scores (
+    geoid          char(5) PRIMARY KEY REFERENCES counties (geoid),
+    solar_score    double precision,   -- #1
+    growing_score  double precision,   -- #2
+    rain_score     double precision    -- #3
+);
