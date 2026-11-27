@@ -1,22 +1,22 @@
--- Move NASS values into raw_values for the loaded counties.
+-- Move source_values (NASS, SSURGO) into raw_values for the loaded counties.
 --
--- Everywhere except Connecticut, NASS county codes match our counties, so the
+-- Everywhere except Connecticut, the sources' county codes match ours, so the
 -- values copy straight across. Connecticut replaced its 8 counties with 9
 -- "planning regions" in 2022 (new codes 09110-09190), but the 2022 Census of
--- Agriculture still reports the old counties. For each planning region we
+-- Agriculture and SSURGO still use the old counties. For each planning region we
 -- look at how much of its area falls in each old county (ct_old_counties,
 -- 2020 boundaries) and:
---   * rates ($/acre): area-weighted AVERAGE of the old counties' rates
+--   * rates ($/acre, % of land): area-weighted AVERAGE of the old counties' values
 --   * counts (farms): SUM of each old county's count times the share of that
 --     old county's area that lies in the region
 -- This assumes values are spread evenly across each old county.
 
-DELETE FROM raw_values WHERE metric IN (SELECT DISTINCT metric FROM nass_values);
+DELETE FROM raw_values WHERE metric IN (SELECT DISTINCT metric FROM source_values);
 
 -- 1) Direct matches (all states; Connecticut's new codes simply won't match).
 INSERT INTO raw_values (geoid, metric, value)
 SELECT n.geoid, n.metric, n.value
-FROM nass_values n
+FROM source_values n
 JOIN counties c USING (geoid);
 
 -- 2) Connecticut planning regions, only if any are loaded.
@@ -43,6 +43,6 @@ SELECT s.region, n.metric,
             ELSE sum(n.value * s.share_of_region) / sum(s.share_of_region)  -- rate
        END
 FROM shares s
-JOIN nass_values n ON n.geoid = s.old
+JOIN source_values n ON n.geoid = s.old
 GROUP BY s.region, n.metric
 ON CONFLICT (geoid, metric) DO UPDATE SET value = EXCLUDED.value;

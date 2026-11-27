@@ -6,7 +6,7 @@ import time
 
 from pipeline import export, metrics
 from pipeline.db import get_engine
-from pipeline.sources import acs, census, ers, fema, gridmet, nass, noaa, nsrdb, popest, prism, urban
+from pipeline.sources import acs, census, ers, fema, gridmet, nass, noaa, nsrdb, popest, prism, ssurgo, urban
 from pipeline.sql import run_sql_file
 from pipeline.states import parse_states
 
@@ -41,6 +41,7 @@ def main() -> None:
         ("hazards", lambda: fema.load(engine)),
         ("agriculture", lambda: nass.load(engine)),
         ("remoteness", lambda: urban.load(engine)),
+        ("soil", lambda: ssurgo.load(engine, states)),
         ("metrics", lambda: metrics.build(engine)),
         ("export", lambda: export.export(engine, states)),
     ]

@@ -92,10 +92,10 @@ CREATE TABLE IF NOT EXISTS county_remoteness (
     miles      double precision
 );
 
--- NASS values as published, keyed by NASS's county codes (which for
--- Connecticut are the old 8 counties). sql/ct_crosswalk.sql moves them into
--- raw_values, remapping Connecticut by area.
-CREATE TABLE IF NOT EXISTS nass_values (
+-- Values as published by sources that still use Connecticut's 8 old county
+-- codes (NASS, SSURGO). sql/ct_crosswalk.sql moves them into raw_values,
+-- remapping Connecticut onto its planning regions by area.
+CREATE TABLE IF NOT EXISTS source_values (
     geoid   char(5) NOT NULL,
     metric  text    NOT NULL,
     value   double precision,

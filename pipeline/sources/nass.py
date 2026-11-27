@@ -104,9 +104,14 @@ def load(engine: Engine) -> None:
     """Stage NASS values (old CT counties included), then crosswalk into raw_values."""
     df = extract()
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE nass_values"))
-        conn.execute(text("INSERT INTO nass_values (geoid, metric, value) VALUES (:geoid, :metric, :value)"),
+        conn.execute(text("DELETE FROM source_values WHERE metric IN ('farmland_value_acre', 'small_farms')"))
+        conn.execute(text("INSERT INTO source_values (geoid, metric, value) VALUES (:geoid, :metric, :value)"),
                      [{**r, "value": None if pd.isna(r["value"]) else r["value"]} for r in df.to_dict("records")])
+    crosswalk(engine)
+
+
+def crosswalk(engine: Engine) -> None:
+    """Copy source_values into raw_values, remapping old Connecticut counties."""
     load_ct_old_counties(engine)
     run_sql_file(engine, "ct_crosswalk.sql")
 
