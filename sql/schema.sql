@@ -25,12 +25,12 @@ CREATE TABLE IF NOT EXISTS county_metrics (
     land_area_sqmi  double precision    -- land only, from Census ALAND
 );
 
--- Long ("tidy") table of raster averages: one row per county per metric.
--- Python fills it (pipeline/zonal.py); sql/metrics.sql pivots it into columns.
-CREATE TABLE IF NOT EXISTS zonal_values (
+-- Long ("tidy") table of raw values from every source: one row per county per
+-- metric. Python fills it (pipeline/values.py); sql/metrics.sql pivots it.
+CREATE TABLE IF NOT EXISTS raw_values (
     geoid   char(5) NOT NULL REFERENCES counties (geoid),
     metric  text    NOT NULL,
-    value   double precision,          -- NULL = raster had no data over this county
+    value   double precision,          -- NULL = source has no data for this county
     PRIMARY KEY (geoid, metric)
 );
 
@@ -40,6 +40,23 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision; 
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_annual double precision;  -- #1, NSRDB kWh/m2/day
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_winter double precision;  -- #1, Dec-Feb
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS frost_free_days double precision;  -- #2, gridMET
+-- M3
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_lcc_1_3 double precision;         -- #4 % land-capability class I-III
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_prime double precision;           -- #4 % prime farmland
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_gentle_slope double precision;    -- #5 % land under 15% slope
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS relief_m double precision;            -- #5 elevation P90 - P10
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pop_2025 double precision;            -- #6/#11 population
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS density_per_sqmi double precision;    -- #6
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS rucc_2023 double precision;           -- #6 1 (metro) .. 9 (rural)
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS miles_to_town double precision;       -- #7
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS nearest_town text;                    -- #7
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pop_change_pct double precision;      -- #8
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS home_value double precision;          -- #9 median, dollars
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS farmland_value_acre double precision; -- #9 dollars per acre
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS loss_rate_pct double precision;       -- #10 % of building value per year
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS small_farms double precision;         -- #11 farms 1-179 acres
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS small_farms_per_1k double precision;  -- #11
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS has_income_tax boolean;               -- #12
 
 -- NOAA station normals, used only to validate our frost-free days grid.
 CREATE TABLE IF NOT EXISTS noaa_frost_stations (
@@ -56,4 +73,21 @@ CREATE TABLE IF NOT EXISTS county_scores (
     solar_score    double precision,   -- #1
     growing_score  double precision,   -- #2
     rain_score     double precision    -- #3
+);
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS soil_score double precision;       -- #4
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS terrain_score double precision;    -- #5
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS rural_score double precision;      -- #6
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS remote_score double precision;     -- #7
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS migration_score double precision;  -- #8
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS cost_score double precision;       -- #9
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS hazard_score double precision;     -- #10
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS community_score double precision;  -- #11
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS tax_score double precision;        -- #12
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS n_scores int;                      -- how many of 12 exist
+
+-- Criterion 7: nearest town of 10,000+ for each county (filled by sql/remoteness.sql).
+CREATE TABLE IF NOT EXISTS county_remoteness (
+    geoid      char(5) PRIMARY KEY REFERENCES counties (geoid),
+    town_name  text,
+    miles      double precision
 );
