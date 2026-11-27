@@ -1,0 +1,44 @@
+# Homestead Scout
+
+Scores every county in the lower 48 U.S. states for homesteading on 12 criteria (sun, growing season, rainfall, soil, terrain, rurality, distance to town, in-migration, cost, natural hazards, small-farm community, state income tax) and shows the results on an interactive map. Built entirely from free, public data.
+
+Status: work in progress (6 states so far; whole country coming).
+
+## How it works
+A Python pipeline downloads each public dataset once, loads it into PostGIS, turns it into one number per county, and scores each criterion 0-100 in SQL. A static MapLibre page combines the scores with your weights in the browser.
+
+## Run it locally
+Requires Docker and [uv](https://docs.astral.sh/uv/).
+```
+make db-up
+make pipeline STATES="TN ME WA PA NH OH"
+make check
+make serve        # http://localhost:8000
+```
+
+## Sources
+
+| Criterion | Source | Vintage | Resolution | License |
+|---|---|---|---|---|
+| County boundaries | [Census cartographic boundary files](https://www2.census.gov/geo/tiger/GENZ2025/shp/) | 2025 (2020 for Connecticut crosswalk) | 1:500,000 | Public domain |
+| 1 Solar | NSRDB PSM v3 multi-year GHI, via [Internet Archive copy](https://web.archive.org/web/20201017065555/https://www.nrel.gov/gis/assets/data/nsrdbv3_ghi.zip) of NREL's file; cite Sengupta et al. 2018 | 1998-2016 average | ~4 km | U.S. Government work |
+| 1 Solar (cross-check) | [NASA POWER](https://power.larc.nasa.gov/) climatology | 2001-2025 | 1 degree | Public |
+| 2 Growing season | [gridMET](https://www.climatologylab.org/gridmet.html) daily minimum temperature (Abatzoglou 2013) | 1991-2020 | ~4 km | CC0 |
+| 2 Growing season (validation) | [NOAA U.S. Climate Normals](https://www.ncei.noaa.gov/data/normals-annualseasonal/1991-2020/) | 1991-2020 | stations | Public domain |
+| 3 Rainfall | [PRISM](https://prism.oregonstate.edu) 30-year normals, PRISM Group, Oregon State University, accessed Nov 2026 | 1991-2020 | 800 m | Free with attribution |
+| 4 Soil | [USDA NRCS SSURGO via Soil Data Access](https://sdmdataaccess.sc.egov.usda.gov/) | current | county acreage | Public domain |
+| 5 Terrain | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) elevation | current | 60 m (resampled) | Public domain |
+| 6, 8, 11 Population | [Census Population Estimates](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/) | 2020-2025 | county | Public domain |
+| 6 Rural-urban code | [USDA ERS Rural-Urban Continuum Codes](https://www.ers.usda.gov/data-products/rural-urban-continuum-codes) | 2023 | county | Public domain |
+| 7 Towns | [Census urban areas](https://www2.census.gov/geo/tiger/GENZ2020/shp/) and [2020 urban area list](https://www2.census.gov/geo/docs/reference/ua/); [centers of population](https://www2.census.gov/geo/docs/reference/cenpop2020/county/) | 2020 | polygons | Public domain |
+| 9 Home value | [American Community Survey 5-year, table B25077](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
+| 9, 11 Farmland value, small farms | [USDA NASS Census of Agriculture](https://www.nass.usda.gov/datasets) | 2022 | county | Public domain |
+| 10 Hazards | [FEMA National Risk Index](https://www.fema.gov/about/openfema/data-sets/national-risk-index-data) v1.20 | Dec 2025 | county | Public domain |
+| 12 Income tax | Static table in `sql/income_tax.sql` | 2026 | state | n/a |
+| Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
+
+## Limitations
+- County averages hide variation inside large or mountainous counties.
+- Percentile scores are relative to the counties loaded.
+- Distances are straight-line, not drive time.
+- Some western counties lack detailed soil surveys and show "no data" for soil.
