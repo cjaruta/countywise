@@ -1,0 +1,27 @@
+# Data (downloaded or generated; rebuildable from the pipeline)
+/data/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*:Zone.Identifier
+*Zone.Identifier
+
+# Project notes stay local only.
+# README.md is the one exception.
+*.md
+!README.md

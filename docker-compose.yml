@@ -1,0 +1,23 @@
+# PostGIS 16 database for the pipeline.
+# Data lives in the named volume "pgdata", so it survives `make db-down`.
+# `make reset-db` deletes the volume to start fresh.
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    container_name: homestead-db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-homestead}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-homestead}
+      POSTGRES_DB: ${POSTGRES_DB:-homestead}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  pgdata:

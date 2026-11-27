@@ -1,0 +1,16 @@
+[project]
+name = "homestead-scout"
+version = "0.1.0"
+description = "Score every CONUS county for homesteading and show it on a web map."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "geopandas>=1.2.0",
+    "psycopg[binary]>=3.3.9",
+    "pyproj>=3.8.0",
+    "python-dotenv>=1.2.4",
+    "rasterio>=1.5.2",
+    "rasterstats>=0.21.0",
+    "requests>=2.34.2",
+    "shapely>=2.2.0",
+    "sqlalchemy>=2.1.9",
+]
