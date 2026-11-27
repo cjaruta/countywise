@@ -14,18 +14,28 @@
 -- there is only one row per county per metric, so max() just picks it.
 WITH z AS (
     SELECT geoid,
-           max(value) FILTER (WHERE metric = 'precip_in') AS precip_in
+           max(value) FILTER (WHERE metric = 'precip_in')  AS precip_in,
+           max(value) FILTER (WHERE metric = 'ghi_annual') AS ghi_annual,
+           -- Winter = Dec-Feb, each month weighted by its length in days
+           -- (February averages 28.25 days counting leap years).
+           (31 * max(value) FILTER (WHERE metric = 'ghi_dec')
+          + 31 * max(value) FILTER (WHERE metric = 'ghi_jan')
+          + 28.25 * max(value) FILTER (WHERE metric = 'ghi_feb')) / 90.25 AS ghi_winter
     FROM zonal_values
     GROUP BY geoid
 )
-INSERT INTO county_metrics (geoid, area_sqmi, land_area_sqmi, precip_in)
+INSERT INTO county_metrics (geoid, area_sqmi, land_area_sqmi, precip_in, ghi_annual, ghi_winter)
 SELECT c.geoid,
        ST_Area(ST_Transform(c.geom, 5070)) / 2589988.11,
        c.aland_m2 / 2589988.11,
-       z.precip_in
+       z.precip_in,
+       z.ghi_annual,
+       z.ghi_winter
 FROM counties c
 LEFT JOIN z USING (geoid)
 ON CONFLICT (geoid) DO UPDATE
     SET area_sqmi      = EXCLUDED.area_sqmi,
         land_area_sqmi = EXCLUDED.land_area_sqmi,
-        precip_in      = EXCLUDED.precip_in;
+        precip_in      = EXCLUDED.precip_in,
+        ghi_annual     = EXCLUDED.ghi_annual,
+        ghi_winter     = EXCLUDED.ghi_winter;

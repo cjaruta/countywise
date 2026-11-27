@@ -6,7 +6,7 @@ import time
 
 from pipeline import export, metrics
 from pipeline.db import get_engine
-from pipeline.sources import census, prism
+from pipeline.sources import census, nsrdb, prism
 from pipeline.sql import run_sql_file
 from pipeline.states import parse_states
 
@@ -25,10 +25,11 @@ def main() -> None:
     log.info("States: %s", ", ".join(states))
 
     stages = [
-        ("download", lambda: (census.download(), prism.download())),
+        ("download", lambda: (census.download(), prism.download(), nsrdb.download())),
         ("schema", lambda: run_sql_file(engine, "schema.sql")),
         ("load", lambda: census.load(engine, states)),
         ("precipitation", lambda: prism.load(engine, states)),
+        ("solar", lambda: nsrdb.load(engine, states)),
         ("metrics", lambda: metrics.build(engine)),
         ("export", lambda: export.export(engine, states)),
     ]

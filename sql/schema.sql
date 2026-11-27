@@ -36,4 +36,6 @@ CREATE TABLE IF NOT EXISTS zonal_values (
 
 -- Columns added milestone by milestone. ADD COLUMN IF NOT EXISTS keeps this
 -- file safe to re-run on an existing database.
-ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision;  -- #3, PRISM
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision;   -- #3, PRISM
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_annual double precision;  -- #1, NSRDB kWh/m2/day
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_winter double precision;  -- #1, Dec-Feb
