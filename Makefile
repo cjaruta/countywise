@@ -30,7 +30,7 @@ check: env  ## Sanity checks on the database and exported files
 serve:  ## Serve web/ at http://localhost:8000
 	uv run python -m http.server $(PORT) --directory web
 
-reset-db: env  ## Delete the database volume and start fresh (rebuild comes in M1)
+reset-db: env dirs  ## Delete the database and rebuild it from cached data/raw (no downloads)
 	docker compose down -v
 	docker compose up -d --wait db
-	@echo "Database is empty. Rebuilding from data/raw will be added in M1."
+	uv run python -m pipeline.run --states "$(STATES)"

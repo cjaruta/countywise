@@ -2,10 +2,20 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Homestead Scout</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Homestead Scout</h1>
-  <p>Placeholder. The map arrives in M1.</p>
+  <div id="map"></div>
+  <div id="panel">
+    <h1>Homestead Scout</h1>
+    <p class="sub">Placeholder metric: land area (sq mi)</p>
+    <div id="legend"></div>
+  </div>
+  <div id="tooltip" hidden></div>
+  <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -1,25 +1,41 @@
-"""Pipeline orchestrator: download (cached) -> load -> metrics -> export.
-
-Stub for M0. Each stage gets filled in starting with M1.
-"""
+"""Pipeline orchestrator: download (cached) -> load -> metrics -> export."""
 
 import argparse
 import logging
+import time
+
+from pipeline import export, metrics
+from pipeline.db import get_engine
+from pipeline.sources import census
+from pipeline.sql import run_sql_file
+from pipeline.states import parse_states
 
 log = logging.getLogger("pipeline")
 
 
 def main() -> None:
-    """Parse the state list and run each stage in order."""
+    """Parse the state list and run each stage in order, timing each one."""
     parser = argparse.ArgumentParser(description="Run the Homestead Scout pipeline.")
-    parser.add_argument("--states", default="TN", help="Space- or comma-separated state codes")
+    parser.add_argument("--states", default="TN", help='e.g. "TN ME" or "ALL"')
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
 
-    states = args.states.replace(",", " ").split()
+    states = parse_states(args.states)
+    engine = get_engine()
     log.info("States: %s", ", ".join(states))
-    for stage in ("download", "load", "metrics", "export"):
-        log.info("Stage %s: not built yet (coming in M1)", stage)
+
+    stages = [
+        ("download", lambda: census.download()),
+        ("schema", lambda: run_sql_file(engine, "schema.sql")),
+        ("load", lambda: census.load(engine, states)),
+        ("metrics", lambda: metrics.build(engine)),
+        ("export", lambda: export.export(engine, states)),
+    ]
+    for name, step in stages:
+        start = time.perf_counter()
+        log.info("== %s ==", name)
+        step()
+        log.info("   %s done in %.1fs", name, time.perf_counter() - start)
 
 
 if __name__ == "__main__":
