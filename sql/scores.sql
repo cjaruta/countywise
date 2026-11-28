@@ -56,7 +56,7 @@ s AS (
         -- #2 Growing season
         p.ffd                                                                 AS growing_score,
         -- #3 Rainfall band (inches/year): 100 from 30 to 55
-        piecewise(m.precip_in, ARRAY[10, 20, 30, 55, 80, 110], ARRAY[0, 60, 100, 100, 50, 0]) AS rain_score,
+        piecewise(m.precip_in, ARRAY[10, 20, 25, 30, 55, 80, 110], ARRAY[0, 20, 60, 100, 100, 50, 0]) AS rain_score,
         -- #4 Soil: capability class I-III and prime farmland
         (SELECT avg(v) FROM unnest(ARRAY[p.lcc, p.prime]) v)                  AS soil_score,
         -- #5 Terrain: gentle land, plus relief band (m, P10-P90): 100 from 60 to 400
@@ -68,7 +68,8 @@ s AS (
         -- #7 Not too remote: typical spot's miles to a 10k+ town; 100 from 8 to 30
         piecewise(m.miles_to_town, ARRAY[0, 8, 30, 60, 100], ARRAY[30, 100, 100, 50, 0]) AS remote_score,
         -- #8 Low in-migration
-        p.pop_change                                                          AS migration_score,
+        -- #8 In-migration: ideal about steady, -3% to +5% since 2020
+        piecewise(m.pop_change_pct, ARRAY[-15, -3, 5, 20], ARRAY[20, 100, 100, 0]) AS migration_score,
         -- #9 Low cost: home value and farmland value
         (SELECT avg(v) FROM unnest(ARRAY[p.home, p.farmland]) v)              AS cost_score,
         -- #10 Natural hazards: building loss rate
@@ -91,10 +92,11 @@ s AS (
         -- Low crime: violent counts double. Both parts come from the same agencies.
         (2 * p.violent + p.property) / 3                                      AS crime_score,
         -- Demographics (switched off by default in the browser)
-        piecewise(m.median_age, ARRAY[25, 35, 50, 60], ARRAY[40, 100, 100, 40]) AS age_score,
-        p.income                                                              AS income_score,
-        p.education                                                           AS education_score,
-        p.children                                                            AS children_score
+        -- People: neutral 'middle half of counties' ranges
+        piecewise(m.median_age, ARRAY[33, 39, 44.5, 51.5], ARRAY[40, 100, 100, 40]) AS age_score,
+        piecewise(m.median_income, ARRAY[44000, 56000, 76000, 101000], ARRAY[40, 100, 100, 40]) AS income_score,
+        piecewise(m.pct_bachelors, ARRAY[12.5, 17.5, 29.5, 46], ARRAY[40, 100, 100, 40]) AS education_score,
+        piecewise(m.pct_with_children, ARRAY[20, 25, 31.5, 38], ARRAY[40, 100, 100, 40]) AS children_score
     FROM p
     JOIN county_metrics m USING (geoid)
 )

@@ -22,6 +22,7 @@ let names = {};           // geoid -> "Sevier County, TN"
 let bboxes = {};          // geoid -> [[minLng, minLat], [maxLng, maxLat]]
 let results = {};         // geoid -> HS.scoreCounty result
 let analysis = null;      // HS.analyze: what each requirement removes
+let ranks = {};           // geoid -> national rank among counties that meet the requirements
 let selectedId = null;
 let view = null;          // null = total view; else { crit: id, part: metric | "score" }
 
@@ -146,6 +147,9 @@ function schedule() {
 function recompute() {
   for (const [geoid, county] of Object.entries(counties)) results[geoid] = HS.scoreCounty(settings, county);
   analysis = HS.analyze(settings, results);
+  const ranked = Object.entries(results).filter(([, r]) => r.passes && r.total !== null).sort((a, b) => b[1].total - a[1].total);
+  ranks = Object.fromEntries(ranked.map(([g], i) => [g, i + 1]));
+  ranks.n = ranked.length;
   if (view) paintSingle(); else paintTotal();
   renderTopList();
   renderRemaining();
@@ -376,6 +380,8 @@ function criterionCard(crit) {
       <span class="w"></span>
       <span class="share" title="Share of your match score"></span>
     </div>
+    <div class="dirs">${crit.parts.map((p, i) => `<div class="dir"><span class="dl">${crit.parts.length > 1 ? p.label : "Direction"}</span>
+      <select class="dirsel" data-slot="${i}" aria-label="${p.label}: what counts as better"></select></div>`).join("")}</div>
     <div class="summary"></div>
     <div class="reqs"></div>
     <details><summary>Limits (with histogram) and scoring details</summary>
@@ -388,6 +394,16 @@ function criterionCard(crit) {
   });
   const parts = card.querySelector(".parts");
   crit.parts.forEach((part, i) => parts.appendChild(partControls(crit, part, i)));
+  card.querySelectorAll(".dirsel").forEach((sel) => sel.addEventListener("change", () => {
+    const i = Number(sel.dataset.slot), part = crit.parts[i];
+    if (part.mode === "bool") part.good = sel.value === "true";
+    else {
+      part.mode = sel.value;
+      if (part.mode === "band" && !part.curve) part.curve = HS.defaultCurve(Object.values(counties).map((c) => c.raw[part.metric]));
+    }
+    card.querySelector(`.part[data-slot="${i}"]`)._render();   // show or hide the curve editor
+    schedule();
+  }));
   return card;
 }
 
@@ -503,6 +519,12 @@ function updateCards() {
     card.querySelector(".state").textContent = STATE_LABEL[state];
     card.querySelector(".state").className = `state ${state}`;
     card.querySelector(".view-btn").classList.toggle("on", !!view && !view.info && view.crit === crit.id);
+    card.querySelectorAll(".dirsel").forEach((sel) => {
+      const part = crit.parts[Number(sel.dataset.slot)];
+      const cur = part.mode === "bool" ? String(part.good) : part.mode;
+      if (!sel.options.length) sel.innerHTML = HS.directionOptions(part).map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
+      if (document.activeElement !== sel) sel.value = cur;
+    });
     const slider = card.querySelector(".weight");
     if (document.activeElement !== slider) slider.value = crit.weight;
     card.querySelector(".w").textContent = crit.weight || "off";
@@ -602,17 +624,10 @@ function partControls(crit, part, slot) {
           at least <input type="number" step="any" class="req-min" value="${req.min ?? ""}" placeholder="none">
           at most <input type="number" step="any" class="req-max" value="${req.max ?? ""}" placeholder="none">
           <span class="hint">${part.unit || ""}</span></div>`;
-    const modeOptions = part.mode === "bool"
-      ? [["false", "Better without it"], ["true", "Better with it"]]
-      : [["higher", "More is better"], ["lower", "Less is better"], ["band", "Ideal range"]];
-    const current = part.mode === "bool" ? String(part.good) : part.mode;
     box.innerHTML = `
-      <div><b>${part.label}</b></div>
+      <div><b>${part.label}</b> <span class="hint">${HS.describePart(part)}</span></div>
       <div class="hist"></div>
       ${reqRow}
-      <div class="row"><label>Scoring</label>
-        <select class="mode">${modeOptions.map(([v, t]) => `<option value="${v}" ${v === current ? "selected" : ""}>${t}</option>`).join("")}</select>
-      </div>
       ${part.sizeOptions ? `<div class="row"><label>City size</label><select class="size">${Object.entries(part.sizeOptions)
         .map(([m, t]) => `<option value="${m}" ${m === part.metric ? "selected" : ""}>${t}</option>`).join("")}</select></div>` : ""}
       ${crit.parts.length > 1 ? `<div class="row"><label>Share of "${crit.label}"</label>
@@ -625,17 +640,6 @@ function partControls(crit, part, slot) {
         if (v === null || Number.isFinite(v)) { req[key] = v; schedule(); }
       });
     }
-    box.querySelector(".mode").addEventListener("change", (e) => {
-      if (part.mode === "bool") part.good = e.target.value === "true";
-      else {
-        part.mode = e.target.value;
-        if (part.mode === "band" && !part.curve) {
-          part.curve = HS.defaultCurve(Object.values(counties).map((c) => c.raw[part.metric]));
-        }
-      }
-      render();
-      schedule();
-    });
     box.querySelector(".size")?.addEventListener("change", (e) => {
       part.metric = e.target.value;
       if (view && view.crit === crit.id && view.part !== "score") view.part = part.metric;
@@ -665,6 +669,7 @@ function partControls(crit, part, slot) {
       if (part.curve.length > 2) { part.curve.pop(); render(); schedule(); }
     });
   };
+  box._render = render;
   render();
   return box;
 }
@@ -861,7 +866,8 @@ function tooltipText(id) {
     return `${part.label}: ${fmtValue(part, counties[id].raw[view.part])}`;
   }
   if (!r.passes) return `ruled out (${r.fails.length || "missing data"})`;
-  return r.total === null ? "not enough data" : `score ${Math.round(r.total)}`;
+  return r.total === null ? "not enough data"
+    : `score ${Math.round(r.total)} · rank ${ranks[id].toLocaleString()} of ${ranks.n.toLocaleString()}`;
 }
 
 // ---------- tabs ----------

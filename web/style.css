@@ -190,3 +190,9 @@ svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .req-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin: 2px 0; }
 .req-row .pass { color: var(--accent); }
 #top-list .why { font-size: 11px; color: var(--muted); }
+
+/* M7 review: direction chips on each card */
+.dirs { margin-top: 3px; }
+.dir { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 1px 0; }
+.dir .dl { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir select { font-size: 12px; max-width: 150px; }

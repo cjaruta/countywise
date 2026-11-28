@@ -23,7 +23,7 @@
 
 const HS = {};
 
-HS.SETTINGS_VERSION = 3;
+HS.SETTINGS_VERSION = 4;   // 4: new default curves and weights; older saves reset once
 HS.MIN_SHARE = 2 / 3;      // share of preferred criteria a county needs data for
 
 // Color ramps (light = low value, dark = high), 7 classes, mostly ColorBrewer.
@@ -66,7 +66,7 @@ const DRIVE_SIZES = { drive_min_50k: "50k+", drive_min_100k: "100k+", drive_min_
 // in HS.defaultSettings(); a few parts list default requirement values so that
 // switching "Require" on starts from a sensible limit (the old filters' values).
 HS.DEFAULT_CRITERIA = [
-  { id: "solar", label: "Solar", theme: "climate", weight: 6,
+  { id: "solar", label: "Solar", theme: "climate", weight: 4,
     help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power.",
     parts: [
       { metric: "ghi_winter", ramp: "sun", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 2 },
@@ -82,7 +82,7 @@ HS.DEFAULT_CRITERIA = [
     help: "Average annual precipitation. Too dry means irrigation; too wet means mud and disease.",
     parts: [
       { metric: "precip_in", ramp: "water", label: "Annual precipitation", unit: "in", digits: 1, mode: "band", mix: 1,
-        curve: [[10, 0], [20, 60], [30, 100], [55, 100], [80, 50], [110, 0]], reqDefault: { min: 25, max: 60 } },
+        curve: [[10, 0], [20, 20], [25, 60], [30, 100], [55, 100], [80, 50], [110, 0]], reqDefault: { min: 25, max: 60 } },
     ] },
   { id: "drought", label: "Low drought", theme: "climate", weight: 4,
     help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
@@ -115,7 +115,7 @@ HS.DEFAULT_CRITERIA = [
     help: "Median real-estate tax paid divided by median home value (ACS 2020-2024): an effective yearly tax rate.",
     parts: [{ metric: "property_tax_pct", label: "Effective property tax", unit: "% of value/yr", digits: 2, mode: "lower", mix: 1, ramp: "price",
       reqDefault: { max: 1 } }] },
-  { id: "tax", label: "No state income tax", theme: "cost", weight: 3,
+  { id: "tax", label: "No state income tax", theme: "cost", weight: 2,
     help: "Whether the state has a broad personal income tax.",
     parts: [
       { metric: "has_income_tax", label: "State income tax", unit: "", mode: "bool", good: false, mix: 1, categorical: true },
@@ -136,10 +136,10 @@ HS.DEFAULT_CRITERIA = [
     ],
     extra: [{ field: "nearest_town", label: "Nearest town" }] },
   { id: "migration", label: "Low in-migration", theme: "rural", weight: 3,
-    help: "Population change since 2020. Fast growth usually means rising prices and crowding.",
+    help: "Population change since 2020. Fast growth usually means rising prices and crowding; fast decline often means closing schools and stores. Ideal: about steady.",
     parts: [
-      { metric: "pop_change_pct", ramp: "change", diverging: true, label: "Population change 2020-2025", unit: "%", digits: 1, mode: "lower", mix: 1,
-        reqDefault: { max: 5 } },
+      { metric: "pop_change_pct", ramp: "change", diverging: true, label: "Population change 2020-2025", unit: "%", digits: 1, mode: "band", mix: 1,
+        curve: [[-15, 20], [-3, 100], [5, 100], [20, 0]], reqDefault: { max: 5 } },
     ] },
   { id: "community", label: "Homesteading community", theme: "rural", weight: 3,
     help: "Small farms (1-179 acres) per 1,000 residents.",
@@ -187,18 +187,21 @@ HS.DEFAULT_CRITERIA = [
       categories: ["No violation", "Health-based violation"] }] },
   // People: personal preferences, so weight 0 (ignored) by default.
   { id: "age", label: "Median age", theme: "people", weight: 0,
-    help: "Median age of residents (ACS 2020-2024). Default: ideal 35-50; change it to suit you.",
+    help: "Median age of residents (ACS 2020-2024). Default: the middle half of counties (39-44.5); pick your own range or direction.",
     parts: [{ metric: "median_age", label: "Median age", unit: "years", digits: 1, mode: "band", mix: 1, ramp: "people",
-      curve: [[25, 40], [35, 100], [50, 100], [60, 40]] }] },
+      curve: [[33, 40], [39, 100], [44.5, 100], [51.5, 40]] }] },
   { id: "income", label: "Household income", theme: "people", weight: 0,
-    help: "Median household income (ACS 2020-2024).",
-    parts: [{ metric: "median_income", label: "Median household income", unit: "$", digits: 0, mode: "higher", mix: 1, ramp: "money" }] },
+    help: "Median household income (ACS 2020-2024). Default: the middle half of counties ($56k-$76k); pick your own range or direction.",
+    parts: [{ metric: "median_income", label: "Median household income", unit: "$", digits: 0, mode: "band", mix: 1, ramp: "money",
+      curve: [[44000, 40], [56000, 100], [76000, 100], [101000, 40]] }] },
   { id: "education", label: "Education", theme: "people", weight: 0,
-    help: "Adults 25+ with a bachelor's degree or higher (ACS 2020-2024).",
-    parts: [{ metric: "pct_bachelors", label: "Bachelor's or higher", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net" }] },
+    help: "Adults 25+ with a bachelor's degree or higher (ACS 2020-2024). Default: the middle half of counties (17.5-29.5%); pick your own range or direction.",
+    parts: [{ metric: "pct_bachelors", label: "Bachelor's or higher", unit: "%", digits: 0, mode: "band", mix: 1, ramp: "net",
+      curve: [[12.5, 40], [17.5, 100], [29.5, 100], [46, 40]] }] },
   { id: "children", label: "Families with children", theme: "people", weight: 0,
-    help: "Households with anyone under 18 (ACS 2020-2024).",
-    parts: [{ metric: "pct_with_children", label: "Households with children", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "health" }] },
+    help: "Households with anyone under 18 (ACS 2020-2024). Default: the middle half of counties (25-31.5%); pick your own range or direction.",
+    parts: [{ metric: "pct_with_children", label: "Households with children", unit: "%", digits: 0, mode: "band", mix: 1, ramp: "health",
+      curve: [[20, 40], [25, 100], [31.5, 100], [38, 40]] }] },
 ];
 
 // Information layers: shown in county details and as Map views, never scored or
@@ -435,6 +438,11 @@ HS.describePart = (part) => {
     default: return "";
   }
 };
+
+/** Options for a part's direction chip: [value, label]. Yes/no parts pick the good answer. */
+HS.directionOptions = (part) => (part.mode === "bool"
+  ? [["false", "Better without it"], ["true", "Better with it"]]
+  : [["higher", "More is better"], ["lower", "Less is better"], ["band", "Ideal range"]]);
 
 /** Plain-English requirement, e.g. "Annual precipitation 25 to 60 in". */
 HS.describeRequire = (part) => {
