@@ -1,13 +1,14 @@
 """Write the static site's data files to web/data/.
 
 Two files, joined in the browser by geoid:
-- counties.geojson: shapes plus name and state (what the map draws).
+- counties.pmtiles: vector tiles of the shapes (what the map draws), built by
+  tippecanoe from data/processed/counties_shapes.geojson (pipeline/tiles.py).
 - metrics.json: per county, the raw values, their percentile ranks (0-100,
   low to high), and the reference sub-scores of the default profile. The
   browser turns raw values + percentiles into sub-scores using the user's own
   scoring settings (web/scoring.js).
-Keeping numbers out of the shapes file means M5 can swap the shapes for
-PMTiles without touching the scoring data.
+metrics.json also carries each county's name and bounding box, so the page can
+list and zoom to counties without reading the tiles.
 """
 
 import datetime as dt
@@ -20,16 +21,24 @@ import geopandas as gpd
 import pandas as pd
 from sqlalchemy import Engine
 
+from pipeline import tiles
 from pipeline.states import CONUS_STATES
 
 log = logging.getLogger(__name__)
 
-OUT_PATH = Path("web/data/counties.geojson")
+SHAPES_PATH = Path("data/processed/counties_shapes.geojson")
+OUT_PATH = Path("web/data/counties.pmtiles")
 METRICS_PATH = Path("web/data/metrics.json")
 
 SHAPES_QUERY = """
 SELECT geoid, full_name, state_abbr, geom
 FROM counties WHERE statefp = ANY(%(fips)s) ORDER BY geoid
+"""
+
+INFO_QUERY = """
+SELECT geoid, full_name || ', ' || state_abbr AS name,
+       ST_XMin(geom) AS x0, ST_YMin(geom) AS y0, ST_XMax(geom) AS x1, ST_YMax(geom) AS y1
+FROM counties WHERE statefp = ANY(%(f)s)
 """
 
 # Raw metrics shipped to the browser, with decimal places kept.
@@ -64,13 +73,15 @@ def export(engine: Engine, states: list[str]) -> Path:
 
 
 def write_shapes(engine: Engine, fips: list[str]) -> None:
-    """Shapes with coordinates rounded to 5 decimals (about 1 m)."""
+    """Shapes to GeoJSON (coordinates rounded to about 1 m), then to PMTiles."""
     gdf = gpd.read_postgis(SHAPES_QUERY, engine, geom_col="geom", params={"fips": fips})
     data = json.loads(gdf.to_json(drop_id=True, to_wgs84=True))
     data["features"] = [_round_feature(f) for f in data["features"]]
+    SHAPES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    SHAPES_PATH.write_text(json.dumps(data, separators=(",", ":")))
+    log.info("Wrote %s: %d counties, %.1f MB", SHAPES_PATH, len(gdf), SHAPES_PATH.stat().st_size / 1e6)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUT_PATH.write_text(json.dumps(data, separators=(",", ":")))
-    log.info("Wrote %s: %d counties, %.2f MB", OUT_PATH, len(gdf), OUT_PATH.stat().st_size / 1e6)
+    tiles.build(SHAPES_PATH, OUT_PATH)
 
 
 def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
@@ -83,6 +94,7 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
         m = m.loc[:, ~m.columns.duplicated()].set_index("geoid")
         pct = pd.read_sql("SELECT p.geoid, p.metric, p.pct FROM county_pct p JOIN counties c USING (geoid) "
                           "WHERE c.statefp = ANY(%(f)s)", conn, params={"f": fips})
+        info = pd.read_sql(INFO_QUERY, conn, params={"f": fips}).set_index("geoid")
     pct_by = pct.pivot(index="geoid", columns="metric", values="pct")
     counties = {}
     for geoid, row in m.iterrows():
@@ -90,7 +102,10 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
         raw["nearest_town"] = _clean(row["nearest_town"])
         raw["has_income_tax"] = None if pd.isna(row["has_income_tax"]) else bool(row["has_income_tax"])
         p = pct_by.loc[geoid].dropna().round(2).to_dict() if geoid in pct_by.index else {}
+        i = info.loc[geoid]
         counties[geoid] = {
+            "name": i["name"],
+            "bbox": [round(i["x0"], 3), round(i["y0"], 3), round(i["x1"], 3), round(i["y1"], 3)],
             "raw": raw,
             "pct": p,
             "ref": {k: _clean(row[k], 2) for k in SCORES},

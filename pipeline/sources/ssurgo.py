@@ -11,8 +11,12 @@ county (tables laoverlap + muaoverlap), so one query per state gives:
   conditions in the Midwest and East), but NOT any rating that depends on
   irrigation, so deserts don't get credit for imported water
 
-A county whose surveyed acres cover less than half of its land gets "no data"
-(some survey areas lack overlap acreage). Responses are cached as JSON.
+Percentages are taken over the map-unit acres SSURGO has tabulated for the
+county. For about 2% of counties that table is incomplete even though the
+county is fully surveyed (Autauga County, AL: 148k of 386k acres tabulated),
+so we accept any county whose tabulated acres reach 10% of its land; below
+that the sample is too small and the county gets "no data". Responses
+are cached as JSON.
 SSURGO still uses Connecticut's old counties, so values go through
 source_values and sql/ct_crosswalk.sql. Public domain.
 """
@@ -31,7 +35,7 @@ log = logging.getLogger(__name__)
 
 SDA_URL = "https://sdmdataaccess.sc.egov.usda.gov/Tabular/post.rest"
 CACHE = RAW_DIR / "ssurgo"
-MIN_COVERAGE = 0.5
+MIN_COVERAGE = 0.10
 ACRES_PER_M2 = 1 / 4046.8564224
 
 QUERY = """

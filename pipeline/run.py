@@ -17,6 +17,7 @@ def main() -> None:
     """Parse the state list and run each stage in order, timing each one."""
     parser = argparse.ArgumentParser(description="Run the Homestead Scout pipeline.")
     parser.add_argument("--states", default="TN", help='e.g. "TN ME" or "ALL"')
+    parser.add_argument("--only", default="", help='run just these stages, e.g. "metrics export"')
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
 
@@ -46,7 +47,13 @@ def main() -> None:
         ("metrics", lambda: metrics.build(engine)),
         ("export", lambda: export.export(engine, states)),
     ]
+    only = args.only.split()
+    unknown = [o for o in only if o not in {n for n, _ in stages}]
+    if unknown:
+        raise SystemExit(f"Unknown stage(s): {unknown}. Stages: {[n for n, _ in stages]}")
     for name, step in stages:
+        if only and name not in only:
+            continue
         start = time.perf_counter()
         log.info("== %s ==", name)
         step()

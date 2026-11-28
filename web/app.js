@@ -2,7 +2,8 @@
 //
 // Data flow: metrics.json (raw values + percentiles) -> HS.scoreCounty with the
 // user's settings (scoring.js) -> per-county total -> MapLibre feature state ->
-// fill color. Every control change re-runs that loop; with ~3,000 counties it
+// fill color. County shapes come from counties.pmtiles (vector tiles); the
+// two are joined by geoid. Every control change re-runs that loop; with ~3,000 counties it
 // takes a few milliseconds, so the map recolors instantly.
 
 const COLORS = ["#edf8e9", "#bae4b3", "#74c476", "#31a354", "#006d2c"]; // ColorBrewer Greens
@@ -14,6 +15,12 @@ let settings = loadSettings();
 let counties = {};        // geoid -> { raw, pct, ref } from metrics.json
 let names = {};           // geoid -> "Sevier County, TN"
 let bboxes = {};          // geoid -> [[minLng, minLat], [maxLng, maxLat]]
+const SRC = { source: "counties", sourceLayer: "counties" }; // feature-state target in the tiles
+
+// Let MapLibre read "pmtiles://" URLs: one static file, fetched by byte ranges.
+const pmtilesProtocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
+const setState = (id, state) => map.setFeatureState({ ...SRC, id }, state);
 let results = {};         // geoid -> { subs, total, nScores, passes }
 let selectedId = null;
 
@@ -68,33 +75,22 @@ function quantileBreaks(values, classes) {
   return breaks;
 }
 
-function geometryBounds(geom) {
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  const polys = geom.type === "Polygon" ? [geom.coordinates] : geom.coordinates;
-  for (const poly of polys) for (const ring of poly) for (const [x, y] of ring) {
-    if (x < minX) minX = x; if (y < minY) minY = y; if (x > maxX) maxX = x; if (y > maxY) maxY = y;
-  }
-  return [[minX, minY], [maxX, maxY]];
-}
-
 map.on("load", async () => {
-  const [geo, metrics] = await Promise.all([
-    fetch("data/counties.geojson").then((r) => r.json()),
-    fetch("data/metrics.json").then((r) => r.json()),
-  ]);
+  const metrics = await fetch("data/metrics.json").then((r) => r.json());
   counties = metrics.counties;
-  for (const f of geo.features) {
-    names[f.properties.geoid] = `${f.properties.full_name}, ${f.properties.state_abbr}`;
-    bboxes[f.properties.geoid] = geometryBounds(f.geometry);
+  for (const [g, c] of Object.entries(counties)) {
+    names[g] = c.name;
+    bboxes[g] = [[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]];
   }
   document.getElementById("data-note").textContent =
     `Loaded: ${Object.keys(counties).length} counties in ${metrics.states.join(", ")}. Data built ${metrics.generated}.`;
 
-  map.addSource("counties", { type: "geojson", data: geo, promoteId: "geoid" });
+  const tilesUrl = new URL("data/counties.pmtiles", window.location.href).href;
+  map.addSource("counties", { type: "vector", url: `pmtiles://${tilesUrl}`, promoteId: { counties: "geoid" } });
   const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-  map.addLayer({ id: "county-fill", type: "fill", source: "counties",
+  map.addLayer({ id: "county-fill", type: "fill", source: "counties", "source-layer": "counties",
     paint: { "fill-color": GRAY_NODATA, "fill-opacity": 0.85 } }, firstLabel);
-  map.addLayer({ id: "county-line", type: "line", source: "counties",
+  map.addLayer({ id: "county-line", type: "line", source: "counties", "source-layer": "counties",
     paint: {
       "line-color": ["case",
         ["boolean", ["feature-state", "selected"], false], "#d7301f",
@@ -129,8 +125,7 @@ function recompute() {
   for (const [geoid, county] of Object.entries(counties)) {
     const r = HS.scoreCounty(settings, county);
     results[geoid] = r;
-    map.setFeatureState({ source: "counties", id: geoid },
-      { total: r.total ?? 0, nodata: r.total === null, filtered: !r.passes });
+    setState(geoid, { total: r.total ?? 0, nodata: r.total === null, filtered: !r.passes });
     if (r.passes && r.total !== null) shown.push(r.total);
   }
   const breaks = shown.length ? quantileBreaks(shown, COLORS.length) : [20, 40, 60, 80];
@@ -308,9 +303,9 @@ function renderTopList() {
 // ---------- county details ----------
 
 function select(geoid) {
-  if (selectedId) map.setFeatureState({ source: "counties", id: selectedId }, { selected: false });
+  if (selectedId) setState(selectedId, { selected: false });
   selectedId = geoid;
-  if (geoid) map.setFeatureState({ source: "counties", id: geoid }, { selected: true });
+  if (geoid) setState(geoid, { selected: true });
   renderDetails(geoid);
 }
 
@@ -348,9 +343,9 @@ function setUpMapInteraction() {
   map.on("mousemove", "county-fill", (e) => {
     const id = e.features[0].id;
     if (hoveredId !== id) {
-      if (hoveredId !== null) map.setFeatureState({ source: "counties", id: hoveredId }, { hover: false });
+      if (hoveredId !== null) setState(hoveredId, { hover: false });
       hoveredId = id;
-      map.setFeatureState({ source: "counties", id }, { hover: true });
+      setState(id, { hover: true });
     }
     const r = results[id];
     const status = !r ? "" : !r.passes ? "filtered out" : r.total === null ? "not enough data" : `score ${Math.round(r.total)}`;
@@ -362,7 +357,7 @@ function setUpMapInteraction() {
     map.getCanvas().style.cursor = "pointer";
   });
   map.on("mouseleave", "county-fill", () => {
-    if (hoveredId !== null) map.setFeatureState({ source: "counties", id: hoveredId }, { hover: false });
+    if (hoveredId !== null) setState(hoveredId, { hover: false });
     hoveredId = null;
     tooltip.hidden = true;
     map.getCanvas().style.cursor = "";

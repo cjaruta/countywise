@@ -21,14 +21,14 @@ db-up: env  ## Start PostGIS and wait until it is ready
 db-down:  ## Stop PostGIS (data is kept in the Docker volume)
 	docker compose down
 
-pipeline: env dirs  ## Download, load, score, export. Example: make pipeline STATES="TN ME"
-	uv run python -m pipeline.run --states "$(STATES)"
+pipeline: env dirs  ## Download, load, score, export. Example: make pipeline STATES="TN ME" [ONLY="metrics export"]
+	uv run python -m pipeline.run --states "$(STATES)" $(if $(ONLY),--only "$(ONLY)")
 
 check: env  ## Sanity checks on the database and exported files
 	uv run python -m pipeline.check
 
-serve:  ## Serve web/ at http://localhost:8000
-	uv run python -m http.server $(PORT) --directory web
+serve:  ## Serve web/ at http://localhost:8000 (with HTTP Range support for PMTiles)
+	uv run python tools/serve.py $(PORT) web
 
 reset-db: env dirs  ## Delete the database and rebuild it from cached data/raw (no downloads)
 	docker compose down -v

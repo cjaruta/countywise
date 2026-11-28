@@ -6,6 +6,8 @@
 --    measure the distance to its edge (0 if the point is inside town).
 -- 3) miles_to_town = the MEDIAN of those distances: half the county's land is
 --    closer to town than this, half is farther.
+--    Tiny counties (e.g. Virginia's 2-7 sq mi independent cities) may contain no
+--    grid point; for them we measure from one point inside the county instead.
 --
 -- We also record the nearest town to the county's center of population, for
 -- display ("Nearest town: ..."). Connecticut's planning regions have no 2020
@@ -54,6 +56,12 @@ named AS (
     LEFT JOIN county_popcenters pc USING (geoid)
 )
 INSERT INTO county_remoteness (geoid, town_name, miles)
-SELECT n.geoid, n.town_name, t.miles
+SELECT n.geoid, n.town_name,
+       COALESCE(t.miles,
+                (SELECT ST_Distance(tw.geom, ST_Transform(ST_PointOnSurface(c.geom), 5070))
+                 FROM towns_5070 tw
+                 ORDER BY tw.geom <-> ST_Transform(ST_PointOnSurface(c.geom), 5070)
+                 LIMIT 1) / 1609.344)
 FROM named n
+JOIN counties c USING (geoid)
 LEFT JOIN typical t USING (geoid);

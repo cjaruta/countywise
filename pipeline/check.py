@@ -15,7 +15,7 @@ import rasterio
 from sqlalchemy import text
 
 from pipeline.db import get_engine
-from pipeline.export import METRICS_PATH, OUT_PATH, SCORES as EXPORT_SCORES
+from pipeline.export import METRICS_PATH, OUT_PATH, SCORES as EXPORT_SCORES, SHAPES_PATH
 from pipeline.sources import gridmet, nsrdb
 
 # Known county counts per state (2025 Census). Add states as milestones add them.
@@ -90,8 +90,8 @@ RANGES = {
     "ghi_annual": (3, 6.5, 0),         # kWh/m2/day
     "ghi_winter": (0.8, 4.5, 0),
     "frost_free_days": (30, 366, 0),
-    "pct_lcc_1_3": (0, 100, 0.10),     # western federal land is often not surveyed in detail
-    "pct_prime": (0, 100, 0.10),
+    "pct_lcc_1_3": (0, 100, 0.02),     # SSURGO acreage table gaps
+    "pct_prime": (0, 100, 0.02),
     "pct_gentle_slope": (0, 100, 0),
     "relief_m": (0, 3000, 0),
     "density_per_sqmi": (0, 75000, 0),  # Manhattan ~74k
@@ -99,7 +99,7 @@ RANGES = {
     "miles_to_town": (0, 250, 0),
     "pop_change_pct": (-40, 60, 0),
     "home_value": (20000, 3_000_000, 0.01),
-    "farmland_value_acre": (100, 500_000, 0.05),
+    "farmland_value_acre": (100, 5_000_000, 0.05),  # Staten Island, NY: $2.55M/acre (real, tiny farms)
     "loss_rate_pct": (0, 5, 0),
     "small_farms_per_1k": (0, 500, 0.05),
 }
@@ -199,28 +199,26 @@ def check_spec_spots(conn) -> None:
 
 
 def check_export(conn) -> None:
-    """The web file exists and matches the database."""
-    if not OUT_PATH.exists():
-        ok(False, f"{OUT_PATH} exists")
-        return
-    data = json.loads(Path(OUT_PATH).read_text())
-    feats = data["features"]
+    """The web files exist and match the database."""
+    for path in (SHAPES_PATH, OUT_PATH, METRICS_PATH):
+        if not path.exists():
+            ok(False, f"{path} exists")
+            return
+    feats = json.loads(SHAPES_PATH.read_text())["features"]
     states = {f["properties"]["state_abbr"] for f in feats}
     db_n = conn.execute(text("SELECT count(*) FROM counties WHERE state_abbr = ANY(:s)"),
                         {"s": sorted(states)}).scalar()
     ok(len(feats) == db_n and len(feats) > 0,
-       f"{OUT_PATH}: {len(feats)} features ({db_n} in database for exported states)")
-    ok(all(f["geometry"] and f["properties"].get("full_name") for f in feats),
-       "every exported feature has geometry and a name")
-    if not METRICS_PATH.exists():
-        ok(False, f"{METRICS_PATH} exists")
-        return
+       f"{SHAPES_PATH}: {len(feats)} features ({db_n} in database for exported states)")
+    ok(OUT_PATH.read_bytes()[:7] == b"PMTiles" and OUT_PATH.stat().st_mtime >= SHAPES_PATH.stat().st_mtime,
+       f"{OUT_PATH} is a PMTiles file built from the current shapes ({OUT_PATH.stat().st_size / 1e6:.1f} MB)")
     metrics = json.loads(METRICS_PATH.read_text())["counties"]
     shape_ids = {f["properties"]["geoid"] for f in feats}
-    ok(set(metrics) == shape_ids, f"{METRICS_PATH}: same {len(metrics)} counties as the shapes file")
+    ok(set(metrics) == shape_ids, f"{METRICS_PATH}: same {len(metrics)} counties as the shapes")
     pcts = [v for c in metrics.values() for v in c["pct"].values()]
     ok(pcts and min(pcts) >= 0 and max(pcts) <= 100, f"percentiles within 0-100 ({len(pcts)} values)")
-    ok(all(set(c["ref"]) == set(EXPORT_SCORES) for c in metrics.values()), "every county has all 12 reference scores")
+    ok(all(set(c["ref"]) == set(EXPORT_SCORES) and c.get("name") and len(c.get("bbox", [])) == 4
+           for c in metrics.values()), "every county has a name, bbox, and all 12 reference scores")
 
 
 def main() -> int:
