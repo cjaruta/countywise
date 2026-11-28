@@ -50,9 +50,16 @@ RAW = {
     "density_per_sqmi": 1, "rucc_2023": 0, "miles_to_town": 2, "pop_change_pct": 2,
     "home_value": 0, "farmland_value_acre": 0, "loss_rate_pct": 4, "small_farms_per_1k": 2,
     "land_area_sqmi": 0,
+    # M4c
+    "property_tax_pct": 3, "median_age": 1, "median_income": 0, "pct_bachelors": 1, "pct_with_children": 1,
+    "pct_white": 1, "pct_black": 1, "pct_hispanic": 1, "pct_asian": 1, "pct_native": 1,
+    "primary_care_per_100k": 1, "pct_broadband": 1, "pm25": 1, "drought_pct": 2,
+    "drive_min_10k": 1, "drive_min_50k": 1, "drive_min_100k": 1, "drive_min_250k": 1,
 }
 SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
-          "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score"]
+          "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score",
+          "near_city_score", "internet_score", "healthcare_score", "property_tax_score", "air_score",
+          "water_score", "drought_score", "age_score", "income_score", "education_score", "children_score"]
 
 
 def _clean(v, digits=None):
@@ -101,6 +108,9 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
         raw = {k: _clean(row[k], d) for k, d in RAW.items()}
         raw["nearest_town"] = _clean(row["nearest_town"])
         raw["has_income_tax"] = None if pd.isna(row["has_income_tax"]) else bool(row["has_income_tax"])
+        raw["water_violation"] = None if pd.isna(row["water_violation"]) else bool(row["water_violation"] > 0)
+        for k in ("city_50k", "city_100k", "city_250k"):
+            raw[k] = _clean(row[k])
         p = pct_by.loc[geoid].dropna().round(2).to_dict() if geoid in pct_by.index else {}
         i = info.loc[geoid]
         counties[geoid] = {

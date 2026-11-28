@@ -34,7 +34,15 @@ p AS (
            100 - max(lh.pct) FILTER (WHERE lh.metric = 'home_value')          AS home,
            100 - max(lh.pct) FILTER (WHERE lh.metric = 'farmland_value_acre') AS farmland,
            100 - max(lh.pct) FILTER (WHERE lh.metric = 'loss_rate_pct')       AS loss,
-           max(lh.pct)       FILTER (WHERE lh.metric = 'small_farms_per_1k')  AS farms
+           max(lh.pct)       FILTER (WHERE lh.metric = 'small_farms_per_1k')  AS farms,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_broadband')       AS broadband,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'primary_care_per_100k') AS doctors,
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'property_tax_pct')    AS proptax,   -- lower better
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'pm25')                AS air,       -- lower better
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'drought_pct')         AS drought,   -- lower better
+           max(lh.pct)       FILTER (WHERE lh.metric = 'median_income')       AS income,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_bachelors')       AS education,
+           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_with_children')   AS children
     FROM counties c
     LEFT JOIN lh USING (geoid)
     GROUP BY c.geoid
@@ -67,14 +75,37 @@ s AS (
         p.farms                                                               AS community_score,
         -- #12 No state income tax
         CASE WHEN m.has_income_tax IS NULL THEN NULL
-             WHEN m.has_income_tax THEN 0 ELSE 100 END                        AS tax_score
+             WHEN m.has_income_tax THEN 0 ELSE 100 END                        AS tax_score,
+        -- M4c criteria (defaults mirror web/scoring.js)
+        -- Near a city: drive minutes to the nearest 100k+ urban area; 100 from 15 to 60 min
+        piecewise(m.drive_min_100k, ARRAY[0, 15, 60, 120, 180], ARRAY[20, 100, 100, 40, 0]) AS near_city_score,
+        p.broadband                                                           AS internet_score,
+        p.doctors                                                             AS healthcare_score,
+        p.proptax                                                             AS property_tax_score,
+        p.air                                                                 AS air_score,
+        CASE WHEN m.water_violation IS NULL THEN NULL
+             WHEN m.water_violation > 0 THEN 0 ELSE 100 END                   AS water_score,
+        p.drought                                                             AS drought_score,
+        -- Demographics (switched off by default in the browser)
+        piecewise(m.median_age, ARRAY[25, 35, 50, 60], ARRAY[40, 100, 100, 40]) AS age_score,
+        p.income                                                              AS income_score,
+        p.education                                                           AS education_score,
+        p.children                                                            AS children_score
     FROM p
     JOIN county_metrics m USING (geoid)
 )
 INSERT INTO county_scores (geoid, solar_score, growing_score, rain_score, soil_score, terrain_score,
                            rural_score, remote_score, migration_score, cost_score, hazard_score,
-                           community_score, tax_score, n_scores)
-SELECT s.*,
-       12 - num_nulls(solar_score, growing_score, rain_score, soil_score, terrain_score, rural_score,
-                      remote_score, migration_score, cost_score, hazard_score, community_score, tax_score)
+                           community_score, tax_score,
+                           near_city_score, internet_score, healthcare_score, property_tax_score, air_score,
+                           water_score, drought_score, age_score, income_score, education_score, children_score,
+                           n_scores)
+SELECT s.geoid, solar_score, growing_score, rain_score, soil_score, terrain_score,
+       rural_score, remote_score, migration_score, cost_score, hazard_score, community_score, tax_score,
+       near_city_score, internet_score, healthcare_score, property_tax_score, air_score,
+       water_score, drought_score, age_score, income_score, education_score, children_score,
+       23 - num_nulls(solar_score, growing_score, rain_score, soil_score, terrain_score, rural_score,
+                      remote_score, migration_score, cost_score, hazard_score, community_score, tax_score,
+                      near_city_score, internet_score, healthcare_score, property_tax_score, air_score,
+                      water_score, drought_score, age_score, income_score, education_score, children_score)
 FROM s;

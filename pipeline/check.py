@@ -102,9 +102,27 @@ RANGES = {
     "farmland_value_acre": (100, 5_000_000, 0.05),  # Staten Island, NY: $2.55M/acre (real, tiny farms)
     "loss_rate_pct": (0, 5, 0),
     "small_farms_per_1k": (0, 500, 0.05),
+    # M4c (null shares: CHR suppresses some small counties)
+    "property_tax_pct": (0, 5, 0.01),
+    "median_age": (18, 90, 0.001),        # Loving County, TX (pop. 52): 86.2 +/- 17 in ACS
+    "median_income": (15000, 250000, 0.001),
+    "pct_bachelors": (0, 100, 0),
+    "pct_with_children": (0, 100, 0),
+    "pct_white": (0, 100, 0), "pct_black": (0, 100, 0), "pct_hispanic": (0, 100, 0),
+    "pct_asian": (0, 100, 0), "pct_native": (0, 100, 0),
+    "primary_care_per_100k": (0, 1500, 0.07),
+    "pct_broadband": (20, 100, 0.01),
+    "pm25": (0, 50, 0.03),
+    "water_violation": (0, 1, 0.03),
+    "drought_pct": (0, 100, 0.001),   # DC has no Drought Monitor row
 }
+# Drive times arrive from OpenRouteService over one or more days; check them
+# only once any exist (see check_drive).
+DRIVE = ["drive_min_10k", "drive_min_50k", "drive_min_100k", "drive_min_250k"]
 SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
           "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score"]
+NEW_SCORES = ["internet_score", "healthcare_score", "property_tax_score", "air_score", "water_score",
+              "drought_score", "age_score", "income_score", "education_score", "children_score"]
 
 
 def check_metric_ranges(conn) -> None:
@@ -120,14 +138,28 @@ def check_metric_ranges(conn) -> None:
 
 def check_scores(conn) -> None:
     """Every sub-score in 0-100, one row per county, and enough of them for a total."""
-    for col in SCORES:
+    for col in SCORES + NEW_SCORES:
         vmin, vmax = conn.execute(text(f"SELECT min({col}), max({col}) FROM county_scores")).one()
         ok(vmin is not None and 0 <= vmin and vmax <= 100, f"{col} within 0-100 ({vmin:.0f} to {vmax:.0f})")
     n_scores = scalar(conn, "SELECT count(*) FROM county_scores")
     n_counties = scalar(conn, "SELECT count(*) FROM counties")
     ok(n_scores == n_counties, f"county_scores has a row per county ({n_scores}/{n_counties})")
-    short = conn.execute(text("SELECT geoid FROM county_scores WHERE n_scores < 8")).scalars().all()
-    ok(len(short) <= 0.01 * n_counties, f"counties with fewer than 8 of 12 sub-scores: {len(short)} {short[:5]}")
+    short = conn.execute(text("SELECT geoid FROM county_scores WHERE n_scores < 15")).scalars().all()
+    ok(len(short) <= 0.01 * n_counties, f"counties with fewer than 15 of 23 sub-scores: {len(short)} {short[:5]}")
+
+
+def check_drive(conn) -> None:
+    """Drive times (once any exist): plausible minutes, and bigger cities are never closer."""
+    n = scalar(conn, "SELECT count(*) FROM county_drive")
+    if not n:
+        print("[skip] no drive times yet (run the drivetime stage; ORS quota allows ~1 country per day)")
+        return
+    lo, hi = conn.execute(text("SELECT min(minutes), max(minutes) FROM county_drive")).one()
+    ok(0 <= lo and hi <= 600, f"drive minutes within 0-600 ({lo:.0f} to {hi:.0f}, {n} rows)")
+    bad = scalar(conn, """SELECT count(*) FROM county_metrics
+        WHERE drive_min_250k < drive_min_100k - 0.01 OR drive_min_100k < drive_min_50k - 0.01
+           OR drive_min_50k < drive_min_10k - 0.01""")
+    ok(bad == 0, f"nearest bigger city is never closer than a smaller one ({bad} violations)")
 
 
 def check_ct_crosswalk(conn) -> None:
@@ -231,6 +263,7 @@ def main() -> int:
             check_metric_ranges(conn)
             check_scores(conn)
             check_ct_crosswalk(conn)
+            check_drive(conn)
             check_frost_vs_noaa(conn)
             check_solar_vs_power(conn)
             check_spec_spots(conn)

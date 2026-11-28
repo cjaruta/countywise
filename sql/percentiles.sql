@@ -32,7 +32,20 @@ WITH long AS (
         -- Band metrics too, so users may switch them to "more/less is better".
         ('precip_in',           precip_in),
         ('miles_to_town',       miles_to_town),
-        ('relief_m',            relief_m)
+        ('relief_m',            relief_m),
+        -- M4c
+        ('property_tax_pct',    property_tax_pct),
+        ('median_age',          median_age),
+        ('median_income',       median_income),
+        ('pct_bachelors',       pct_bachelors),
+        ('pct_with_children',   pct_with_children),
+        ('primary_care_per_100k', primary_care_per_100k),
+        ('pct_broadband',       pct_broadband),
+        ('pm25',                pm25),
+        ('drought_pct',         drought_pct),
+        ('drive_min_50k',       drive_min_50k),
+        ('drive_min_100k',      drive_min_100k),
+        ('drive_min_250k',      drive_min_250k)
     ) AS m(metric, value)
     WHERE m.value IS NOT NULL
 )

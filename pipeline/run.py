@@ -6,9 +6,9 @@ import time
 
 from pipeline import export, metrics
 from pipeline.db import get_engine
-from pipeline.sources import acs, census, ers, fema, gridmet, nass, noaa, nsrdb, popest, prism, ssurgo, terrain, urban
+from pipeline.sources import acs, census, chr, drivetime, drought, ers, fema, gridmet, nass, noaa, nsrdb, popest, prism, ssurgo, terrain, urban
 from pipeline.sql import run_sql_file
-from pipeline.states import parse_states
+from pipeline.states import CONUS_STATES, parse_states
 
 log = logging.getLogger("pipeline")
 
@@ -29,21 +29,25 @@ def main() -> None:
         ("download", lambda: (census.download(), prism.download(), nsrdb.download(),
                                   noaa.download(), gridmet.download(),
                                   popest.download(), ers.download(), acs.download(),
-                                  fema.download(), nass.download(), urban.download())),
+                                  fema.download(), nass.download(), urban.download(),
+                                  chr.download())),
         ("schema", lambda: [run_sql_file(engine, f) for f in ("schema.sql", "functions.sql", "income_tax.sql")]),
         ("load", lambda: census.load(engine, states)),
         ("precipitation", lambda: prism.load(engine, states)),
         ("solar", lambda: nsrdb.load(engine, states)),
-        ("frost-free days", lambda: gridmet.load(engine, states)),
-        ("noaa stations", lambda: noaa.load(engine)),
+        ("frost", lambda: gridmet.load(engine, states)),
+        ("noaa", lambda: noaa.load(engine)),
         ("population", lambda: popest.load(engine)),
-        ("rural codes", lambda: ers.load(engine)),
-        ("home values", lambda: acs.load(engine)),
+        ("rucc", lambda: ers.load(engine)),
+        ("acs", lambda: acs.load(engine)),
         ("hazards", lambda: fema.load(engine)),
+        ("health", lambda: chr.load(engine)),
+        ("drought", lambda: drought.load(engine, states)),
         ("agriculture", lambda: nass.load(engine)),
         ("remoteness", lambda: urban.load(engine)),
         ("soil", lambda: ssurgo.load(engine, states)),
         ("terrain", lambda: terrain.load(engine, states)),
+        ("drivetime", lambda: drivetime.load(engine, [CONUS_STATES[s] for s in states])),
         ("metrics", lambda: metrics.build(engine)),
         ("export", lambda: export.export(engine, states)),
     ]

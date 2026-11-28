@@ -57,6 +57,29 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS loss_rate_pct double precisi
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS small_farms double precision;         -- #11 farms 1-179 acres
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS small_farms_per_1k double precision;  -- #11
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS has_income_tax boolean;               -- #12
+-- M4c: new criteria, demographics, info layers, drive times (minutes)
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS property_tax_pct double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS median_age double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS median_income double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_bachelors double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_with_children double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_white double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_black double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_hispanic double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_asian double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_native double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS primary_care_per_100k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_broadband double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pm25 double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS water_violation double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drought_pct double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_10k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_50k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_100k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_250k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_50k text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_100k text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_250k text;
 
 -- NOAA station normals, used only to validate our frost-free days grid.
 CREATE TABLE IF NOT EXISTS noaa_frost_stations (
@@ -83,7 +106,18 @@ ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS cost_score double precision; 
 ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS hazard_score double precision;     -- #10
 ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS community_score double precision;  -- #11
 ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS tax_score double precision;        -- #12
-ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS n_scores int;                      -- how many of 12 exist
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS n_scores int;                      -- how many sub-scores exist
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS near_city_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS internet_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS healthcare_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS property_tax_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS air_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS water_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS drought_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS age_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS income_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS education_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS children_score double precision;
 
 -- Criterion 7: nearest town of 10,000+ for each county (filled by sql/remoteness.sql).
 CREATE TABLE IF NOT EXISTS county_remoteness (
@@ -108,4 +142,14 @@ CREATE TABLE IF NOT EXISTS county_pct (
     metric  text    NOT NULL,
     pct     double precision NOT NULL,
     PRIMARY KEY (geoid, metric)
+);
+
+-- Drive time (minutes) from each county's start point to the nearest urban
+-- area of each size class, from OpenRouteService (pipeline/sources/drivetime.py).
+CREATE TABLE IF NOT EXISTS county_drive (
+    geoid       char(5) NOT NULL REFERENCES counties (geoid),
+    size_class  text    NOT NULL,          -- '10k', '50k', '100k', '250k'
+    minutes     double precision NOT NULL,
+    town_name   text,
+    PRIMARY KEY (geoid, size_class)
 );

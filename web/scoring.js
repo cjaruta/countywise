@@ -45,6 +45,11 @@ HS.RAMPS = {
   danger:   ["#fee5d9", "#fcbba1", "#fc9272", "#fb6a4a", "#ef3b2c", "#cb181d", "#99000d"],
   farms:    ["#edf8fb", "#ccece6", "#99d8c9", "#66c2a4", "#41ae76", "#238b45", "#005824"],
   score:    ["#d73027", "#fc8d59", "#fee08b", "#ffffbf", "#d9ef8b", "#91cf60", "#1a9850"],
+  net:      ["#f7fcfd", "#e0ecf4", "#bfd3e6", "#9ebcda", "#8c96c6", "#8c6bb1", "#6e016b"],
+  health:   ["#f7fcf5", "#e5f5e0", "#c7e9c0", "#a1d99b", "#74c476", "#31a354", "#006d2c"],
+  haze:     ["#f7f7f7", "#d9d9d9", "#bdbdbd", "#969696", "#737373", "#525252", "#252525"],
+  dry:      ["#ffffe5", "#fff7bc", "#fee391", "#fec44f", "#fe9929", "#d95f0e", "#993404"],
+  money:    ["#f7fcf0", "#e0f3db", "#ccebc5", "#a8ddb5", "#7bccc4", "#43a2ca", "#0868ac"],
 };
 
 HS.DEFAULT_CRITERIA = [
@@ -119,12 +124,74 @@ HS.DEFAULT_CRITERIA = [
     ] },
 ];
 
+// ---- Added in M4c (2026-11-27). Defaults mirror sql/scores.sql. ----
+const DRIVE_SIZES = { drive_min_50k: "50k+", drive_min_100k: "100k+", drive_min_250k: "250k+" };
+const NEW_CRITERIA = [
+  { id: "near_city", label: "Near a city", importance: 5, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Typical drive time (OpenStreetMap roads, no live traffic) from where the county's people live to the nearest city of the size you pick.",
+    parts: [
+      { metric: "drive_min_100k", label: "Drive to a city", unit: "min", digits: 0, mode: "band", mix: 1, ramp: "distance",
+        sizeOptions: DRIVE_SIZES, curve: [[0, 20], [15, 100], [60, 100], [120, 40], [180, 0]] },
+    ],
+    extra: [{ field: "city_50k", label: "Nearest 50k+" }, { field: "city_100k", label: "Nearest 100k+" }, { field: "city_250k", label: "Nearest 250k+" }] },
+  { id: "internet", label: "Internet access", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Share of households with a broadband subscription (County Health Rankings 2025, from ACS).",
+    parts: [{ metric: "pct_broadband", label: "Households with broadband", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net" }] },
+  { id: "healthcare", label: "Healthcare access", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Primary care physicians per 100,000 residents (County Health Rankings 2025).",
+    parts: [{ metric: "primary_care_per_100k", label: "Primary care doctors", unit: "per 100k", digits: 0, mode: "higher", mix: 1, ramp: "health" }] },
+  { id: "property_tax", label: "Low property tax", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Median real-estate tax paid divided by median home value (ACS 2020-2024): an effective yearly tax rate.",
+    parts: [{ metric: "property_tax_pct", label: "Effective property tax", unit: "% of value/yr", digits: 2, mode: "lower", mix: 1, ramp: "price" }] },
+  { id: "air", label: "Clean air", importance: 3, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Average fine particulate pollution, PM2.5 (County Health Rankings 2025).",
+    parts: [{ metric: "pm25", label: "PM2.5", unit: "µg/m³", digits: 1, mode: "lower", mix: 1, ramp: "haze" }] },
+  { id: "water", label: "Safe drinking water", importance: 3, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Whether any community water system in the county had a health-based violation (County Health Rankings 2025).",
+    parts: [{ metric: "water_violation", label: "Water violation", unit: "", mode: "bool", good: false, mix: 1, categorical: true,
+      categories: ["No violation", "Health-based violation"] }] },
+  { id: "drought", label: "Low drought", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
+    parts: [{ metric: "drought_pct", label: "Area in severe drought (avg 2001-2025)", unit: "%", digits: 1, mode: "lower", mix: 1, ramp: "dry" }] },
+  // Demographics: personal preferences, so switched off by default. Pick a direction or ideal range.
+  { id: "age", label: "Median age", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+    help: "Median age of residents (ACS 2020-2024). Default: ideal 35-50; change it to suit you.",
+    parts: [{ metric: "median_age", label: "Median age", unit: "years", digits: 1, mode: "band", mix: 1, ramp: "people",
+      curve: [[25, 40], [35, 100], [50, 100], [60, 40]] }] },
+  { id: "income", label: "Household income", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+    help: "Median household income (ACS 2020-2024).",
+    parts: [{ metric: "median_income", label: "Median household income", unit: "$", digits: 0, mode: "higher", mix: 1, ramp: "money" }] },
+  { id: "education", label: "Education", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+    help: "Adults 25+ with a bachelor's degree or higher (ACS 2020-2024).",
+    parts: [{ metric: "pct_bachelors", label: "Bachelor's or higher", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net" }] },
+  { id: "children", label: "Families with children", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+    help: "Households with anyone under 18 (ACS 2020-2024).",
+    parts: [{ metric: "pct_with_children", label: "Households with children", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "health" }] },
+];
+HS.DEFAULT_CRITERIA.push(...NEW_CRITERIA);
+
+// Information layers: shown in county details and as Map views, never scored or
+// used to eliminate counties (fair-housing "steering" concern).
+HS.INFO_LAYERS = [
+  { id: "race", label: "Race and ethnicity (ACS 2020-2024)", parts: [
+    { metric: "pct_white", label: "White, non-Hispanic", unit: "%", digits: 0, ramp: "people" },
+    { metric: "pct_black", label: "Black, non-Hispanic", unit: "%", digits: 0, ramp: "people" },
+    { metric: "pct_hispanic", label: "Hispanic or Latino", unit: "%", digits: 0, ramp: "people" },
+    { metric: "pct_asian", label: "Asian, non-Hispanic", unit: "%", digits: 0, ramp: "people" },
+    { metric: "pct_native", label: "American Indian / Alaska Native", unit: "%", digits: 0, ramp: "people" },
+  ] },
+];
+
 HS.DEFAULT_FILTERS = [
   { id: "noTax", label: "No state income tax only", metric: "has_income_tax", op: "is", value: false, enabled: false },
   { id: "minFrost", label: "Frost-free days at least", metric: "frost_free_days", op: "min", value: 150, unit: "days", enabled: false },
   { id: "maxDensity", label: "Density at most", metric: "density_per_sqmi", op: "max", value: 50, unit: "people/sq mi", enabled: false },
   { id: "maxLoss", label: "Hazard loss rate at most", metric: "loss_rate_pct", op: "max", value: 0.15, unit: "%/yr", enabled: false },
   { id: "maxHome", label: "Median home value at most", metric: "home_value", op: "max", value: 300000, unit: "$", enabled: false },
+  { id: "cityWithin", label: "Drive to a city at most", metric: "drive_min_100k", op: "max", value: 60, unit: "min",
+    sizeOptions: DRIVE_SIZES, choices: [20, 30, 45, 60, 90, 120, 180], enabled: false },
+  { id: "cityAway", label: "Drive to a city at least", metric: "drive_min_100k", op: "min", value: 30, unit: "min",
+    sizeOptions: DRIVE_SIZES, choices: [10, 20, 30, 45, 60, 90, 120], enabled: false },
 ];
 
 /** Deep copy of plain data (settings are plain objects and arrays). */
@@ -254,15 +321,20 @@ HS.mergeSettings = (saved) => {
     if (typeof s.importance === "number") crit.importance = s.importance;
     if (typeof s.enabled === "boolean") crit.enabled = s.enabled;
     if (s.must && typeof s.must.min === "number") crit.must = { on: !!s.must.on, min: s.must.min };
-    for (const part of crit.parts) {
-      const sp = (s.parts || []).find((p) => p.metric === part.metric);
-      if (!sp) continue;
+    crit.parts.forEach((part, i) => {
+      const sp = (s.parts || [])[i];
+      if (!sp) return;
       for (const k of ["mode", "mix", "curve", "good"]) if (sp[k] !== undefined) part[k] = sp[k];
-    }
+      if (part.sizeOptions && sp.metric in part.sizeOptions) part.metric = sp.metric;
+    });
   }
   for (const f of base.filters) {
     const s = (saved.filters || []).find((x) => x.id === f.id);
-    if (s) { f.enabled = !!s.enabled; if (s.value !== undefined) f.value = s.value; }
+    if (s) {
+      f.enabled = !!s.enabled;
+      if (s.value !== undefined) f.value = s.value;
+      if (f.sizeOptions && s.metric in f.sizeOptions) f.metric = s.metric;
+    }
   }
   return base;
 };

@@ -31,6 +31,8 @@ const pmtilesProtocol = new pmtiles.Protocol();
 maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 const setState = (id, state) => map.setFeatureState({ ...SRC, id }, state);
 const critById = (id) => settings.criteria.find((c) => c.id === id);
+/** What a single-criterion view is showing: a scored criterion or an unscored info layer. */
+const viewDef = () => (view.info ? HS.INFO_LAYERS.find((l) => l.id === view.crit) : critById(view.crit));
 
 // ---------- settings persistence (per browser; safe if storage is blocked) ----------
 
@@ -169,7 +171,8 @@ function paintTotal() {
   }
   const shown = survivors.filter(([g]) => !topIds || topIds.has(g)).map(([, r]) => r.total);
   const single = settings.mode === "eliminate";
-  const absolute = settings.colorScale === "absolute";
+  // Quantile groups are meaningless for a handful of counties, so fall back to fixed bands.
+  const absolute = settings.colorScale === "absolute" || shown.length < 10;
   const breaks = absolute ? ABSOLUTE_BREAKS : shown.length ? quantileBreaks(shown, TOTAL_COLORS.length) : [20, 40, 60, 80];
   const color = single ? SURVIVOR_COLOR : stepOn("total", TOTAL_COLORS, breaks);
   map.setPaintProperty("county-fill", "fill-color", ["case",
@@ -190,7 +193,9 @@ function paintTotal() {
   }
   const title = single ? "Eliminate mode" :
     `${settings.mode === "hybrid" ? "Hybrid: survivors ranked" : "Your total score"} (0-100), ${absolute ? "fixed bands" : "5 equal groups"}`;
-  el.innerHTML = `<div class="title">${title}</div>${rows}` +
+  const fewNote = settings.colorScale !== "absolute" && shown.length < 10
+    ? `<div class="hint">Only ${shown.length} counties left, so fixed bands are used. Lower some importances or switch criteria off to see more.</div>` : "";
+  el.innerHTML = `<div class="title">${title}</div>${fewNote}${rows}` +
     (topIds ? legendRow(FADED, `Passes, but outside your top ${settings.topN}`) : "") +
     legendRow(GRAY_FILTERED, settings.mode === "rank" ? "Ruled out by filters or must-haves" : "Eliminated (cutoffs, must-haves, filters)") +
     legendRow(GRAY_NODATA, "Not enough data");
@@ -206,7 +211,7 @@ function viewValue(geoid) {
 
 /** Single view: one criterion (a raw measurement or its score) over the whole map. */
 function paintSingle() {
-  const crit = critById(view.crit);
+  const crit = viewDef();
   const part = crit.parts.find((p) => p.metric === view.part);
   const values = [];
   for (const geoid of Object.keys(results)) {
@@ -215,14 +220,22 @@ function paintSingle() {
     if (v !== null) values.push(v);
   }
   let colors, breaks, labels;
+  if (!values.length) {
+    // Nothing to show yet (e.g. drive times before the ORS run): everything gray.
+    map.setPaintProperty("county-fill", "fill-color", GRAY_NODATA);
+    document.getElementById("legend").innerHTML = `<div class="title">${crit.label}: no data loaded yet</div>
+      <button class="small" id="back-total">Back to total score</button>`;
+    document.getElementById("back-total").addEventListener("click", () => setView(null));
+    return;
+  }
   if (view.part === "score") {
     colors = HS.RAMPS.score;
     breaks = [1, 2, 3, 4, 5, 6].map((i) => (100 * i) / 7);
     labels = classLabels([0, ...breaks, 100], (x) => Math.round(x));
   } else if (part.categorical) {
-    colors = ["#4daf4a", "#bdbdbd"]; // 0 = no income tax (green), 1 = has one (gray)
+    colors = ["#4daf4a", "#bdbdbd"]; // 0 = false/none (green), 1 = true (gray)
     breaks = [0.5];
-    labels = ["No state income tax", "Has a state income tax"];
+    labels = part.categories || ["No state income tax", "Has a state income tax"];
   } else {
     colors = [...HS.RAMPS[part.ramp]];
     if (part.reverse) colors.reverse();
@@ -236,11 +249,11 @@ function paintSingle() {
     ["boolean", ["feature-state", "vnull"], false], GRAY_NODATA,
     stepOn("v", colors, breaks)]);
 
-  const partButtons = [...crit.parts.map((p) => [p.metric, p.label]), ["score", "Score: bad to good"]]
+  const partButtons = [...crit.parts.map((p) => [p.metric, p.label]), ...(view.info ? [] : [["score", "Score: bad to good"]])]
     .map(([id, label]) => `<button class="small ${view.part === id ? "on" : ""}" data-part="${id}">${label}</button>`).join("");
   const title = view.part === "score"
     ? `${crit.label}: your 0-100 score (red = bad, green = good)`
-    : `${crit.label}: ${part.label}`;
+    : `${crit.label}: ${part.label}${part.sizeOptions ? ` (${part.sizeOptions[part.metric]})` : ""}`;
   const note = view.part === "score" ? "Uses your scoring settings for this criterion."
     : part.categorical ? "" : part.diverging ? "Blue = shrinking, red = growing." : "7 groups with about equal numbers of counties.";
   const el = document.getElementById("legend");
@@ -248,7 +261,7 @@ function paintSingle() {
     <div class="part-switch">${partButtons}</div>
     ${colors.map((c, i) => legendRow(c, labels[i])).join("")}
     ${legendRow(GRAY_NODATA, "No data")}
-    <div class="hint">${note} Filters are not applied in this view.</div>
+    <div class="hint">${note} Filters are not applied in this view.${view.info ? " Information only: never scored." : ""}</div>
     <button class="small" id="back-total">Back to total score</button>`;
   el.querySelectorAll("[data-part]").forEach((b) => b.addEventListener("click", () => { view.part = b.dataset.part; recompute(); }));
   el.querySelector("#back-total").addEventListener("click", () => setView(null));
@@ -276,7 +289,23 @@ function setView(next) {
 function buildCriteriaUI() {
   const root = document.getElementById("criteria");
   root.innerHTML = "";
-  settings.criteria.forEach((crit) => root.appendChild(criterionCard(crit)));
+  settings.criteria.filter((c) => !c.group).forEach((crit) => root.appendChild(criterionCard(crit)));
+  const demo = document.createElement("h3");
+  demo.className = "group-head";
+  demo.innerHTML = "Demographics <span class='hint'>(off by default: check the ones you care about)</span>";
+  root.appendChild(demo);
+  settings.criteria.filter((c) => c.group === "demographics").forEach((crit) => root.appendChild(criterionCard(crit)));
+  const info = document.createElement("div");
+  info.className = "info-layers";
+  info.innerHTML = `<h3 class="group-head">Data layers <span class="hint">(view only, never scored)</span></h3>` +
+    HS.INFO_LAYERS.map((layer) => `<div class="crit info"><div class="crit-head"><span class="name">${layer.label}</span>
+      <button class="view-btn" data-info="${layer.id}">Map</button></div>
+      <div class="summary">${layer.parts.map((p) => p.label).join(", ")}. Shown in county details too.</div></div>`).join("");
+  info.querySelectorAll("[data-info]").forEach((b) => b.addEventListener("click", () => {
+    const layer = HS.INFO_LAYERS.find((l) => l.id === b.dataset.info);
+    setView(view && view.info && view.crit === layer.id ? null : { crit: layer.id, part: layer.parts[0].metric, info: true });
+  }));
+  root.appendChild(info);
 }
 
 function criterionCard(crit) {
@@ -337,7 +366,12 @@ function cutCounts() {
 }
 
 /** Refresh what depends on settings: shares, summaries, on/off look, active map button. */
+function updateInfoButtons() {
+  document.querySelectorAll("[data-info]").forEach((b) => b.classList.toggle("on", !!view && view.info && view.crit === b.dataset.info));
+}
+
 function updateCards() {
+  updateInfoButtons();
   const shares = HS.shares(settings);
   const cutting = settings.mode !== "rank";
   const cuts = cutting ? cutCounts() : {};
@@ -345,12 +379,14 @@ function updateCards() {
     const card = document.querySelector(`.crit[data-id="${crit.id}"]`);
     if (!card) continue;
     card.classList.toggle("off", !crit.enabled);
-    card.querySelector(".view-btn").classList.toggle("on", !!view && view.crit === crit.id);
+    card.querySelector(".view-btn").classList.toggle("on", !!view && !view.info && view.crit === crit.id);
     card.querySelector(".w").textContent = crit.importance;
     card.querySelector(".share").textContent = crit.enabled ? `${fmtPct(shares[crit.id])} of total` : "off";
     const must = crit.must.on && crit.enabled ? ` Must score ${crit.must.min}+.` : "";
     card.querySelector(".summary").textContent =
       crit.parts.map((p) => (crit.parts.length > 1 ? `${p.label}: ` : "") + HS.describePart(p)).join("; ") + "." + must;
+    const noData = crit.parts.every((p) => Object.values(counties).every((c) => c.raw[p.metric] == null));
+    if (noData) card.querySelector(".summary").textContent += " No data loaded yet.";
     let cut = card.querySelector(".cut");
     if (!cut) { cut = document.createElement("div"); cut.className = "cut"; card.querySelector(".summary").after(cut); }
     cut.textContent = cutting && crit.enabled
@@ -375,6 +411,8 @@ function partControls(crit, part) {
       <div class="row"><label>Scoring</label>
         <select class="mode">${modeOptions.map(([v, t]) => `<option value="${v}" ${v === current ? "selected" : ""}>${t}</option>`).join("")}</select>
       </div>
+      ${part.sizeOptions ? `<div class="row"><label>City size</label><select class="size">${Object.entries(part.sizeOptions)
+        .map(([m, t]) => `<option value="${m}" ${m === part.metric ? "selected" : ""}>${t}</option>`).join("")}</select></div>` : ""}
       ${crit.parts.length > 1 ? `<div class="row"><label>Share of "${crit.label}"</label>
         <input class="mix" type="range" min="0" max="5" step="1" value="${part.mix}"><span class="mixv">${part.mix}</span></div>` : ""}
       ${part.mode === "band" ? curveEditor(part) : ""}`;
@@ -387,6 +425,11 @@ function partControls(crit, part) {
         }
       }
       render();
+      schedule();
+    });
+    box.querySelector(".size")?.addEventListener("change", (e) => {
+      part.metric = e.target.value;
+      if (view && view.crit === crit.id && view.part !== "score") view.part = part.metric;
       schedule();
     });
     const mix = box.querySelector(".mix");
@@ -458,13 +501,19 @@ function buildFiltersUI() {
   for (const f of settings.filters) {
     const row = document.createElement("div");
     row.className = "filter";
+    const valueInput = f.op === "is" ? ""
+      : f.choices ? `<select class="fval">${f.choices.map((c) => `<option value="${c}" ${c === f.value ? "selected" : ""}>${c}</option>`).join("")}</select>`
+      : `<input type="number" step="any" value="${f.value}">`;
+    const sizeInput = f.sizeOptions ? ` of a <select class="fsize">${Object.entries(f.sizeOptions)
+      .map(([m, t]) => `<option value="${m}" ${m === f.metric ? "selected" : ""}>${t}</option>`).join("")}</select> city` : "";
     row.innerHTML = `<label><input type="checkbox" ${f.enabled ? "checked" : ""}> ${f.label}</label>` +
-      (f.op === "is" ? "" : `<input type="number" step="any" value="${f.value}"> <span class="hint">${f.unit || ""}</span>`);
+      (f.op === "is" ? "" : `${valueInput} <span class="hint">${f.unit || ""}</span>${sizeInput}`);
     row.querySelector("input[type=checkbox]").addEventListener("change", (e) => { f.enabled = e.target.checked; schedule(); });
-    row.querySelector("input[type=number]")?.addEventListener("change", (e) => {
+    row.querySelector("input[type=number], select.fval")?.addEventListener("change", (e) => {
       const v = Number(e.target.value);
       if (Number.isFinite(v)) { f.value = v; schedule(); }
     });
+    row.querySelector("select.fsize")?.addEventListener("change", (e) => { f.metric = e.target.value; schedule(); });
     root.appendChild(row);
   }
 }
@@ -530,6 +579,9 @@ function renderDetails(geoid) {
       ? `not enough data (${r.nScores} of ${r.needed} needed)` : Math.round(r.total) + " / 100"}</b></div>
     ${r.passes ? "" : `<div class="filtered">Ruled out by your ${r.mustFail.length ? "must-haves" : r.cutFail.length ? "cutoffs" : "filters"}.</div>`}
     ${rows}
+    ${HS.INFO_LAYERS.map((l) => `<div class="drow info"><div class="top"><span class="cname">${l.label}</span>
+      <span class="nums">not scored</span></div>${l.parts.map((p) =>
+        `<div class="raw">${p.label}: <b>${fmtValue(p, county.raw[p.metric])}</b></div>`).join("")}</div>`).join("")}
     <p class="hint">Bar = 0-100 score for that criterion. Points = its share of the total.
     Percentile scores are relative to all loaded counties.</p>`;
   el.querySelector(".close").addEventListener("click", () => select(null));
@@ -568,7 +620,7 @@ function tooltipText(id) {
   const r = results[id];
   if (!r) return "";
   if (view) {
-    const crit = critById(view.crit);
+    const crit = viewDef();
     if (view.part === "score") return `${crit.label} score: ${fmtScore(r.subs[view.crit])}`;
     const part = crit.parts.find((p) => p.metric === view.part);
     return `${part.label}: ${fmtValue(part, counties[id].raw[view.part])}`;

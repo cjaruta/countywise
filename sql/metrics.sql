@@ -36,7 +36,22 @@ WITH r AS (
            max(value) FILTER (WHERE metric = 'home_value')          AS home_value,
            max(value) FILTER (WHERE metric = 'farmland_value_acre') AS farmland_value_acre,
            max(value) FILTER (WHERE metric = 'loss_rate_pct')       AS loss_rate_pct,
-           max(value) FILTER (WHERE metric = 'small_farms')         AS small_farms
+           max(value) FILTER (WHERE metric = 'small_farms')         AS small_farms,
+           max(value) FILTER (WHERE metric = 'property_tax_pct') AS property_tax_pct,
+           max(value) FILTER (WHERE metric = 'median_age') AS median_age,
+           max(value) FILTER (WHERE metric = 'median_income') AS median_income,
+           max(value) FILTER (WHERE metric = 'pct_bachelors') AS pct_bachelors,
+           max(value) FILTER (WHERE metric = 'pct_with_children') AS pct_with_children,
+           max(value) FILTER (WHERE metric = 'pct_white') AS pct_white,
+           max(value) FILTER (WHERE metric = 'pct_black') AS pct_black,
+           max(value) FILTER (WHERE metric = 'pct_hispanic') AS pct_hispanic,
+           max(value) FILTER (WHERE metric = 'pct_asian') AS pct_asian,
+           max(value) FILTER (WHERE metric = 'pct_native') AS pct_native,
+           max(value) FILTER (WHERE metric = 'primary_care_per_100k') AS primary_care_per_100k,
+           max(value) FILTER (WHERE metric = 'pct_broadband') AS pct_broadband,
+           max(value) FILTER (WHERE metric = 'pm25') AS pm25,
+           max(value) FILTER (WHERE metric = 'water_violation') AS water_violation,
+           max(value) FILTER (WHERE metric = 'drought_pct') AS drought_pct
     FROM raw_values
     GROUP BY geoid
 )
@@ -46,7 +61,9 @@ INSERT INTO county_metrics (
     pct_lcc_1_3, pct_prime, pct_gentle_slope, relief_m,
     pop_2025, density_per_sqmi, rucc_2023, miles_to_town, nearest_town,
     pop_change_pct, home_value, farmland_value_acre, loss_rate_pct,
-    small_farms, small_farms_per_1k, has_income_tax)
+    small_farms, small_farms_per_1k, has_income_tax,
+    property_tax_pct, median_age, median_income, pct_bachelors, pct_with_children, pct_white, pct_black, pct_hispanic, pct_asian, pct_native, primary_care_per_100k, pct_broadband, pm25, water_violation, drought_pct,
+    drive_min_10k, drive_min_50k, drive_min_100k, drive_min_250k, city_50k, city_100k, city_250k)
 SELECT c.geoid,
        ST_Area(ST_Transform(c.geom, 5070)) / 2589988.11,
        c.aland_m2 / 2589988.11,
@@ -60,8 +77,16 @@ SELECT c.geoid,
        r.pop_change_pct, r.home_value, r.farmland_value_acre, r.loss_rate_pct,
        r.small_farms,
        r.small_farms / NULLIF(r.pop_2025, 0) * 1000,
-       s.has_income_tax
+       s.has_income_tax,
+       r.property_tax_pct, r.median_age, r.median_income, r.pct_bachelors, r.pct_with_children, r.pct_white, r.pct_black, r.pct_hispanic, r.pct_asian, r.pct_native, r.primary_care_per_100k, r.pct_broadband, r.pm25, r.water_violation, r.drought_pct,
+       d10.minutes, d50.minutes, d100.minutes, d250.minutes, d50.town_name, d100.town_name, d250.town_name
 FROM counties c
-LEFT JOIN r USING (geoid)
-LEFT JOIN county_remoteness t USING (geoid)
-LEFT JOIN state_income_tax s USING (state_abbr);
+LEFT JOIN r ON r.geoid = c.geoid
+-- Drive times (OpenRouteService), one row per county per city-size class
+LEFT JOIN county_drive d10  ON d10.geoid  = c.geoid AND d10.size_class  = '10k'
+LEFT JOIN county_drive d50  ON d50.geoid  = c.geoid AND d50.size_class  = '50k'
+LEFT JOIN county_drive d100 ON d100.geoid = c.geoid AND d100.size_class = '100k'
+LEFT JOIN county_drive d250 ON d250.geoid = c.geoid AND d250.size_class = '250k'
+
+LEFT JOIN county_remoteness t ON t.geoid = c.geoid
+LEFT JOIN state_income_tax s ON s.state_abbr = c.state_abbr;
