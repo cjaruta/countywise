@@ -153,6 +153,13 @@ const NEW_CRITERIA = [
   { id: "drought", label: "Low drought", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
     help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
     parts: [{ metric: "drought_pct", label: "Area in severe drought (avg 2001-2025)", unit: "%", digits: 1, mode: "lower", mix: 1, ramp: "dry" }] },
+  { id: "crime", label: "Low crime", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    help: "Crimes reported to city and county police in 2025 per 100,000 people they serve (FBI Return A). Violent crime counts double. No data where reporting agencies cover under half the county.",
+    parts: [
+      { metric: "violent_per_100k", label: "Violent crime", unit: "per 100k", digits: 0, mode: "lower", mix: 2, ramp: "danger" },
+      { metric: "property_per_100k", label: "Property crime", unit: "per 100k", digits: 0, mode: "lower", mix: 1, ramp: "danger" },
+    ],
+    extra: [{ field: "crime_coverage_pct", label: "Population covered by reporting agencies (%)" }] },
   // Demographics: personal preferences, so switched off by default. Pick a direction or ideal range.
   { id: "age", label: "Median age", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
     help: "Median age of residents (ACS 2020-2024). Default: ideal 35-50; change it to suit you.",

@@ -54,12 +54,14 @@ RAW = {
     "property_tax_pct": 3, "median_age": 1, "median_income": 0, "pct_bachelors": 1, "pct_with_children": 1,
     "pct_white": 1, "pct_black": 1, "pct_hispanic": 1, "pct_asian": 1, "pct_native": 1,
     "primary_care_per_100k": 1, "pct_broadband": 1, "pm25": 1, "drought_pct": 2,
+    "violent_per_100k": 0, "property_per_100k": 0, "crime_coverage_pct": 0,
     "drive_min_10k": 1, "drive_min_50k": 1, "drive_min_100k": 1, "drive_min_250k": 1,
 }
 SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
           "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score",
           "near_city_score", "internet_score", "healthcare_score", "property_tax_score", "air_score",
-          "water_score", "drought_score", "age_score", "income_score", "education_score", "children_score"]
+          "water_score", "drought_score", "age_score", "income_score", "education_score", "children_score",
+          "crime_score"]
 
 
 def _clean(v, digits=None):

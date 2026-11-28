@@ -73,6 +73,10 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_broadband double precisi
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pm25 double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS water_violation double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drought_pct double precision;
+-- Crime (FBI Return A)
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS violent_per_100k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS property_per_100k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS crime_coverage_pct double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_10k double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_50k double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_100k double precision;
@@ -118,6 +122,7 @@ ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS age_score double precision;
 ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS income_score double precision;
 ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS education_score double precision;
 ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS children_score double precision;
+ALTER TABLE county_scores ADD COLUMN IF NOT EXISTS crime_score double precision;
 
 -- Criterion 7: nearest town of 10,000+ for each county (filled by sql/remoteness.sql).
 CREATE TABLE IF NOT EXISTS county_remoteness (

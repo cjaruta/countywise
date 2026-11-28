@@ -43,6 +43,8 @@ WITH long AS (
         ('pct_broadband',       pct_broadband),
         ('pm25',                pm25),
         ('drought_pct',         drought_pct),
+        ('violent_per_100k',    violent_per_100k),
+        ('property_per_100k',   property_per_100k),
         ('drive_min_50k',       drive_min_50k),
         ('drive_min_100k',      drive_min_100k),
         ('drive_min_250k',      drive_min_250k)

@@ -115,6 +115,11 @@ RANGES = {
     "pm25": (0, 50, 0.03),
     "water_violation": (0, 1, 0.03),
     "drought_pct": (0, 100, 0.001),   # DC has no Drought Monitor row
+    # Crime: null where reporting agencies cover < 50% of the county. Loving County, TX
+    # (pop. 52) has the top property rate.
+    "violent_per_100k": (0, 2500, 0.20),
+    "property_per_100k": (0, 40000, 0.20),
+    "crime_coverage_pct": (0, 100, 0.03),
 }
 # Drive times arrive from OpenRouteService over one or more days; check them
 # only once any exist (see check_drive).
@@ -122,7 +127,7 @@ DRIVE = ["drive_min_10k", "drive_min_50k", "drive_min_100k", "drive_min_250k"]
 SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
           "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score"]
 NEW_SCORES = ["internet_score", "healthcare_score", "property_tax_score", "air_score", "water_score",
-              "drought_score", "age_score", "income_score", "education_score", "children_score"]
+              "drought_score", "age_score", "income_score", "education_score", "children_score", "crime_score"]
 
 
 def check_metric_ranges(conn) -> None:
@@ -145,7 +150,7 @@ def check_scores(conn) -> None:
     n_counties = scalar(conn, "SELECT count(*) FROM counties")
     ok(n_scores == n_counties, f"county_scores has a row per county ({n_scores}/{n_counties})")
     short = conn.execute(text("SELECT geoid FROM county_scores WHERE n_scores < 15")).scalars().all()
-    ok(len(short) <= 0.01 * n_counties, f"counties with fewer than 15 of 23 sub-scores: {len(short)} {short[:5]}")
+    ok(len(short) <= 0.01 * n_counties, f"counties with fewer than 15 of 24 sub-scores: {len(short)} {short[:5]}")
 
 
 def check_drive(conn) -> None:
@@ -228,6 +233,9 @@ def check_spec_spots(conn) -> None:
     me, tn = score("23003", "growing_score"), score("47155", "growing_score")  # Aroostook ME vs Sevier TN
     if me is not None and tn is not None:
         ok(me < tn, f"spot: Aroostook ME growing score {me:.0f} < Sevier TN {tn:.0f}")
+    bal, aro = score("24510", "crime_score"), score("23003", "crime_score")  # Baltimore city vs Aroostook ME
+    if bal is not None and aro is not None:
+        ok(bal < 10 and aro > 70, f"spot: crime score Baltimore city {bal:.0f} (low) vs Aroostook ME {aro:.0f} (high)")
 
 
 def check_export(conn) -> None:

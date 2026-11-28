@@ -42,7 +42,9 @@ p AS (
            100 - max(lh.pct) FILTER (WHERE lh.metric = 'drought_pct')         AS drought,   -- lower better
            max(lh.pct)       FILTER (WHERE lh.metric = 'median_income')       AS income,
            max(lh.pct)       FILTER (WHERE lh.metric = 'pct_bachelors')       AS education,
-           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_with_children')   AS children
+           max(lh.pct)       FILTER (WHERE lh.metric = 'pct_with_children')   AS children,
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'violent_per_100k')    AS violent,   -- lower better
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'property_per_100k')   AS property   -- lower better
     FROM counties c
     LEFT JOIN lh USING (geoid)
     GROUP BY c.geoid
@@ -86,6 +88,8 @@ s AS (
         CASE WHEN m.water_violation IS NULL THEN NULL
              WHEN m.water_violation > 0 THEN 0 ELSE 100 END                   AS water_score,
         p.drought                                                             AS drought_score,
+        -- Low crime: violent counts double. Both parts come from the same agencies.
+        (2 * p.violent + p.property) / 3                                      AS crime_score,
         -- Demographics (switched off by default in the browser)
         piecewise(m.median_age, ARRAY[25, 35, 50, 60], ARRAY[40, 100, 100, 40]) AS age_score,
         p.income                                                              AS income_score,
@@ -99,13 +103,15 @@ INSERT INTO county_scores (geoid, solar_score, growing_score, rain_score, soil_s
                            community_score, tax_score,
                            near_city_score, internet_score, healthcare_score, property_tax_score, air_score,
                            water_score, drought_score, age_score, income_score, education_score, children_score,
-                           n_scores)
+                           crime_score, n_scores)
 SELECT s.geoid, solar_score, growing_score, rain_score, soil_score, terrain_score,
        rural_score, remote_score, migration_score, cost_score, hazard_score, community_score, tax_score,
        near_city_score, internet_score, healthcare_score, property_tax_score, air_score,
        water_score, drought_score, age_score, income_score, education_score, children_score,
-       23 - num_nulls(solar_score, growing_score, rain_score, soil_score, terrain_score, rural_score,
+       crime_score,
+       24 - num_nulls(solar_score, growing_score, rain_score, soil_score, terrain_score, rural_score,
                       remote_score, migration_score, cost_score, hazard_score, community_score, tax_score,
                       near_city_score, internet_score, healthcare_score, property_tax_score, air_score,
-                      water_score, drought_score, age_score, income_score, education_score, children_score)
+                      water_score, drought_score, age_score, income_score, education_score, children_score,
+                      crime_score)
 FROM s;
