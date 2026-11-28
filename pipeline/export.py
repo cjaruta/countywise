@@ -111,7 +111,7 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
         raw["nearest_town"] = _clean(row["nearest_town"])
         raw["has_income_tax"] = None if pd.isna(row["has_income_tax"]) else bool(row["has_income_tax"])
         raw["water_violation"] = None if pd.isna(row["water_violation"]) else bool(row["water_violation"] > 0)
-        for k in ("city_50k", "city_100k", "city_250k"):
+        for k in ("city_10k", "city_50k", "city_100k", "city_250k"):
             raw[k] = _clean(row[k])
         p = pct_by.loc[geoid].dropna().round(2).to_dict() if geoid in pct_by.index else {}
         i = info.loc[geoid]

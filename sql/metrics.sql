@@ -67,7 +67,7 @@ INSERT INTO county_metrics (
     small_farms, small_farms_per_1k, has_income_tax,
     property_tax_pct, median_age, median_income, pct_bachelors, pct_with_children, pct_white, pct_black, pct_hispanic, pct_asian, pct_native, primary_care_per_100k, pct_broadband, pm25, water_violation, drought_pct,
     violent_per_100k, property_per_100k, crime_coverage_pct,
-    drive_min_10k, drive_min_50k, drive_min_100k, drive_min_250k, city_50k, city_100k, city_250k)
+    drive_min_10k, drive_min_50k, drive_min_100k, drive_min_250k, city_10k, city_50k, city_100k, city_250k)
 SELECT c.geoid,
        ST_Area(ST_Transform(c.geom, 5070)) / 2589988.11,
        c.aland_m2 / 2589988.11,
@@ -84,7 +84,7 @@ SELECT c.geoid,
        s.has_income_tax,
        r.property_tax_pct, r.median_age, r.median_income, r.pct_bachelors, r.pct_with_children, r.pct_white, r.pct_black, r.pct_hispanic, r.pct_asian, r.pct_native, r.primary_care_per_100k, r.pct_broadband, r.pm25, r.water_violation, r.drought_pct,
        r.violent_per_100k, r.property_per_100k, r.crime_coverage_pct,
-       d10.minutes, d50.minutes, d100.minutes, d250.minutes, d50.town_name, d100.town_name, d250.town_name
+       d10.minutes, d50.minutes, d100.minutes, d250.minutes, d10.town_name, d50.town_name, d100.town_name, d250.town_name
 FROM counties c
 LEFT JOIN r ON r.geoid = c.geoid
 -- Drive times (OpenRouteService), one row per county per city-size class

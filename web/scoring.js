@@ -6,8 +6,9 @@
 //
 // Each criterion has one or more parts (measurements). The user decides, per criterion:
 //   Prefer:  weight 1-10 (0 = not preferred). The match score is the weighted
-//            average of preferred criteria's 0-100 sub-scores. Weights are linear,
-//            so each criterion's share of the total is simply weight / sum of weights.
+//            average of preferred criteria's 0-100 sub-scores. Each step up DOUBLES
+//            a criterion's pull (effective weight 2^(weight-1)), so a 10 counts 32x a 5:
+//            maxing one criterion makes it about three-quarters of the score.
 //   Require: per part, a hard limit in REAL units (min and/or max; for yes/no
 //            parts, "must be the good answer"). Counties outside it are ruled out.
 //   Neither: the criterion is ignored.
@@ -23,7 +24,7 @@
 
 const HS = {};
 
-HS.SETTINGS_VERSION = 4;   // 4: new default curves and weights; older saves reset once
+HS.SETTINGS_VERSION = 5;   // 5: doubling weights, new access curves; older saves reset once
 HS.MIN_SHARE = 2 / 3;      // share of preferred criteria a county needs data for
 
 // Color ramps (light = low value, dark = high), 7 classes, mostly ColorBrewer.
@@ -128,13 +129,13 @@ HS.DEFAULT_CRITERIA = [
       { metric: "rucc_2023", ramp: "people", reverse: true, label: "Rural-urban code (1 metro, 9 rural)", unit: "", digits: 0, mode: "higher", mix: 1,
         reqDefault: { min: 4 } },
     ] },
-  { id: "remote", label: "Not too remote", theme: "rural", weight: 3,
-    help: "How far a typical spot in the county is from a town of 10,000+ (straight line).",
+  { id: "remote", label: "Town for errands", theme: "access", weight: 3,
+    help: "Typical drive from where the county's people live to the nearest town of 10,000+ (groceries, hardware, school). Full marks within 20 min, none past an hour. OpenStreetMap roads, no traffic; rural drive times tend to run long.",
     parts: [
-      { metric: "miles_to_town", ramp: "distance", label: "Typical miles to a 10k+ town", unit: "mi", digits: 1, mode: "band", mix: 1,
-        curve: [[0, 30], [8, 100], [30, 100], [60, 50], [100, 0]], reqDefault: { max: 40 } },
+      { metric: "drive_min_10k", ramp: "distance", label: "Drive to a 10k+ town", unit: "min", digits: 0, mode: "band", mix: 1,
+        curve: [[0, 100], [20, 100], [40, 50], [60, 0]], reqDefault: { max: 30 } },
     ],
-    extra: [{ field: "nearest_town", label: "Nearest town" }] },
+    extra: [{ field: "city_10k", label: "Nearest 10k+ town" }] },
   { id: "migration", label: "Low in-migration", theme: "rural", weight: 3,
     help: "Population change since 2020. Fast growth usually means rising prices and crowding; fast decline often means closing schools and stores. Ideal: about steady.",
     parts: [
@@ -147,11 +148,11 @@ HS.DEFAULT_CRITERIA = [
       { metric: "small_farms_per_1k", ramp: "farms", label: "Small farms", unit: "per 1,000 people", digits: 1, mode: "higher", mix: 1,
         reqDefault: { min: 10 } },
     ] },
-  { id: "near_city", label: "Near a city", theme: "access", weight: 5,
-    help: "Typical drive time (OpenStreetMap roads, no live traffic) from where the county's people live to the nearest city of the size you pick.",
+  { id: "near_city", label: "Near a city", theme: "access", weight: 4,
+    help: "Typical drive from where the county's people live to the nearest city of the size you pick. Closer is better: full marks within 20 min, 40 at an hour, none past 2 hours. OpenStreetMap roads, no traffic; rural drive times tend to run long.",
     parts: [
       { metric: "drive_min_100k", label: "Drive to a city", unit: "min", digits: 0, mode: "band", mix: 1, ramp: "distance",
-        sizeOptions: DRIVE_SIZES, curve: [[0, 20], [15, 100], [60, 100], [120, 40], [180, 0]], reqDefault: { max: 60 } },
+        sizeOptions: DRIVE_SIZES, curve: [[0, 100], [20, 100], [30, 85], [60, 40], [90, 10], [120, 0]], reqDefault: { max: 60 } },
     ],
     extra: [{ field: "city_50k", label: "Nearest 50k+" }, { field: "city_100k", label: "Nearest 100k+" }, { field: "city_250k", label: "Nearest 250k+" }] },
   { id: "internet", label: "Internet access", theme: "access", weight: 4,
@@ -312,6 +313,9 @@ HS.missBy = (part, county) => {
 /** A criterion counts toward the match score when its weight is above 0. */
 HS.isPreferred = (crit) => crit.weight > 0;
 
+/** Effective weight: each slider step doubles the pull (1 -> 1, 5 -> 16, 10 -> 512). 0 = off. */
+HS.effective = (crit) => (crit.weight > 0 ? 2 ** (crit.weight - 1) : 0);
+
 /** "ignore" | "prefer" | "require" | "both", for labels. */
 HS.state = (crit) => {
   const req = crit.parts.some(HS.isActive);
@@ -319,10 +323,10 @@ HS.state = (crit) => {
   return req ? "require" : "ignore";
 };
 
-/** Each criterion's share of the total weight (0-1), keyed by id. Linear: weight / sum. */
+/** Each criterion's share of the total weight (0-1), keyed by id: effective weight / sum. */
 HS.shares = (settings) => {
-  const total = settings.criteria.reduce((a, c) => a + Math.max(0, c.weight), 0);
-  return Object.fromEntries(settings.criteria.map((c) => [c.id, total ? Math.max(0, c.weight) / total : 0]));
+  const total = settings.criteria.reduce((a, c) => a + HS.effective(c), 0);
+  return Object.fromEntries(settings.criteria.map((c) => [c.id, total ? HS.effective(c) / total : 0]));
 };
 
 /**
@@ -352,14 +356,14 @@ HS.scoreCounty = (settings, county) => {
     nPref++;
     if (s === null) continue;
     nScores++;
-    sum += crit.weight * s;
-    weights += crit.weight;
+    sum += HS.effective(crit) * s;
+    weights += HS.effective(crit);
   }
   const needed = Math.ceil(HS.MIN_SHARE * nPref);
   const total = nPref > 0 && nScores >= needed && weights > 0 ? sum / weights : null;
   if (total !== null) {
     for (const crit of settings.criteria) {
-      if (HS.isPreferred(crit) && subs[crit.id] !== null) points[crit.id] = (crit.weight * subs[crit.id]) / weights;
+      if (HS.isPreferred(crit) && subs[crit.id] !== null) points[crit.id] = (HS.effective(crit) * subs[crit.id]) / weights;
     }
   }
   const passes = fails.length === 0 && (settings.missing !== "drop" || unknown.length === 0);
@@ -472,8 +476,8 @@ HS.describeRequire = (part) => {
 HS.explain = (settings, result) => {
   if (result.total === null) return [];
   const used = settings.criteria.filter((c) => HS.isPreferred(c) && result.subs[c.id] !== null);
-  const w = used.reduce((a, c) => a + c.weight, 0);
-  return used.map((c) => ({ crit: c, sub: result.subs[c.id], delta: (c.weight * (result.subs[c.id] - 50)) / w }))
+  const w = used.reduce((a, c) => a + HS.effective(c), 0);
+  return used.map((c) => ({ crit: c, sub: result.subs[c.id], delta: (HS.effective(c) * (result.subs[c.id] - 50)) / w }))
     .sort((a, b) => b.delta - a.delta);
 };
 
@@ -492,12 +496,13 @@ HS.reasons = (settings, result) => {
 // ---------- presets ----------
 // Each preset starts from the defaults, then sets weights (unlisted criteria keep their
 // default weight) and switches requirements on. Requirement values are in real units.
+// Weights double per step, so presets use a narrow 1-7 range: a 7 is 4x a 5.
 HS.PRESETS = [
   { id: "balanced", label: "Balanced", blurb: "Every criterion at its default weight, no requirements." },
   { id: "offgrid", label: "Off-grid homestead",
     blurb: "Sun for solar, rain and soil for food, rural and affordable. Requires 120+ frost-free days, 20+ in of rain, under 50 people/sq mi.",
-    weights: { solar: 10, rain: 8, soil: 8, growing: 6, drought: 6, terrain: 5, rural: 8, community: 5, cost: 6,
-      near_city: 1, internet: 2, healthcare: 2, air: 2 },
+    weights: { solar: 7, rain: 6, soil: 6, rural: 6, growing: 5, drought: 5, cost: 5, terrain: 4, community: 4,
+      near_city: 1, remote: 2, internet: 2, healthcare: 2, air: 2 },
     requires: [
       { crit: "growing", slot: 0, min: 120, max: null },
       { crit: "rain", slot: 0, min: 20, max: null },
@@ -505,8 +510,8 @@ HS.PRESETS = [
     ] },
   { id: "smallfarm", label: "Small farm near town",
     blurb: "Good soil and season within reach of a city, with internet and doctors. Requires a 50k+ city within 45 min, 75%+ broadband, 40+ doctors per 100k.",
-    weights: { soil: 9, growing: 8, rain: 6, community: 6, near_city: 8, internet: 7, healthcare: 6, crime: 6,
-      solar: 3, rural: 3, cost: 4, property_tax: 3, tax: 2, migration: 2 },
+    weights: { soil: 7, growing: 6, near_city: 6, internet: 5, rain: 5, community: 5, healthcare: 5, crime: 5,
+      remote: 4, solar: 3, rural: 3, cost: 4, property_tax: 3, tax: 2, migration: 2 },
     requires: [
       { crit: "near_city", slot: 0, metric: "drive_min_50k", min: null, max: 45 },
       { crit: "internet", slot: 0, min: 75, max: null },
@@ -514,7 +519,7 @@ HS.PRESETS = [
     ] },
   { id: "cheap", label: "Cheap and low-tax",
     blurb: "Lowest home and land prices and taxes, safe and low-hazard. Requires no state income tax and a median home under $200,000.",
-    weights: { cost: 10, property_tax: 9, tax: 6, crime: 7, hazard: 5, rural: 4, growing: 4, rain: 4,
+    weights: { cost: 7, property_tax: 6, tax: 5, crime: 5, hazard: 4, rural: 4, growing: 4, rain: 4,
       solar: 3, soil: 3, near_city: 3 },
     requires: [
       { crit: "tax", slot: 0, min: null, max: null },

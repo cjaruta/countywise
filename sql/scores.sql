@@ -65,8 +65,8 @@ s AS (
             piecewise(m.relief_m, ARRAY[0, 60, 400, 800, 1500], ARRAY[50, 100, 100, 50, 0])]) v) AS terrain_score,
         -- #6 Rural and private: low density, high rural-urban code
         (SELECT avg(v) FROM unnest(ARRAY[p.density, p.rucc]) v)               AS rural_score,
-        -- #7 Not too remote: typical spot's miles to a 10k+ town; 100 from 8 to 30
-        piecewise(m.miles_to_town, ARRAY[0, 8, 30, 60, 100], ARRAY[30, 100, 100, 50, 0]) AS remote_score,
+        -- #7 Town for errands: drive minutes to the nearest 10k+ town; 100 up to 20 min, 0 at 60
+        piecewise(m.drive_min_10k, ARRAY[0, 20, 40, 60], ARRAY[100, 100, 50, 0]) AS remote_score,
         -- #8 Low in-migration
         -- #8 In-migration: ideal about steady, -3% to +5% since 2020
         piecewise(m.pop_change_pct, ARRAY[-15, -3, 5, 20], ARRAY[20, 100, 100, 0]) AS migration_score,
@@ -80,8 +80,8 @@ s AS (
         CASE WHEN m.has_income_tax IS NULL THEN NULL
              WHEN m.has_income_tax THEN 0 ELSE 100 END                        AS tax_score,
         -- M4c criteria (defaults mirror web/scoring.js)
-        -- Near a city: drive minutes to the nearest 100k+ urban area; 100 from 15 to 60 min
-        piecewise(m.drive_min_100k, ARRAY[0, 15, 60, 120, 180], ARRAY[20, 100, 100, 40, 0]) AS near_city_score,
+        -- Near a city: drive minutes to the nearest 100k+ urban area; closer is better
+        piecewise(m.drive_min_100k, ARRAY[0, 20, 30, 60, 90, 120], ARRAY[100, 100, 85, 40, 10, 0]) AS near_city_score,
         p.broadband                                                           AS internet_score,
         p.doctors                                                             AS healthcare_score,
         p.proptax                                                             AS property_tax_score,

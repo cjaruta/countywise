@@ -310,30 +310,34 @@ function themeSection(theme) {
   sec.className = "theme";
   sec.dataset.theme = theme.id;
   sec.innerHTML = `
-    <div class="theme-head">
-      <button class="toggle" aria-label="Show or hide ${theme.label}"></button>
-      <span class="tname">${theme.label}</span>
-      <span class="tsum"></span>
+    <div class="theme-bar">
+      <button class="theme-head" aria-expanded="false">
+        <span class="toggle" aria-hidden="true"></span>
+        <span class="tname">${theme.label}</span>
+        <span class="tcount">${crits.length}</span>
+        <span class="tsum"></span>
+      </button>
+      <div class="crit-weight theme-weight">
+        <span class="lbl">Prefer all</span>
+        <input type="range" class="tw" min="0" max="10" step="1" aria-label="Weight for every ${theme.label} criterion">
+        <span class="w twv"></span>
+        <span class="share tshare"></span>
+      </div>
+      ${theme.note ? `<div class="hint tnote">${theme.note}</div>` : ""}
     </div>
-    <div class="crit-weight theme-weight">
-      <span class="lbl">Prefer all</span>
-      <input type="range" class="tw" min="0" max="10" step="1" aria-label="Weight for every ${theme.label} criterion">
-      <span class="w twv"></span>
-      <span class="share tshare"></span>
-    </div>
-    ${theme.note ? `<div class="hint">${theme.note}</div>` : ""}
     <div class="theme-body"></div>`;
   const body = sec.querySelector(".theme-body");
   crits.forEach((crit) => body.appendChild(criterionCard(crit)));
+  const head = sec.querySelector(".theme-head");
   const setOpen = (open) => {
     body.hidden = !open;
     sec.classList.toggle("open", open);
+    head.setAttribute("aria-expanded", String(open));
     sec.querySelector(".toggle").textContent = open ? "\u25BE" : "\u25B8";
   };
   setOpen(!!ui.open[theme.id]);
-  const toggle = () => { ui.open[theme.id] = body.hidden; setOpen(body.hidden); saveUi(); };
-  sec.querySelector(".toggle").addEventListener("click", toggle);
-  sec.querySelector(".tname").addEventListener("click", toggle);
+  // The whole header bar toggles; the "Prefer all" slider below it does not.
+  head.addEventListener("click", () => { ui.open[theme.id] = body.hidden; setOpen(body.hidden); saveUi(); });
   sec.querySelector(".tw").addEventListener("input", (e) => {
     for (const c of crits) c.weight = Number(e.target.value);
     schedule();
@@ -384,7 +388,7 @@ function criterionCard(crit) {
       <select class="dirsel" data-slot="${i}" aria-label="${p.label}: what counts as better"></select></div>`).join("")}</div>
     <div class="summary"></div>
     <div class="reqs"></div>
-    <details><summary>Limits (with histogram) and scoring details</summary>
+    <details class="more"><summary>Limits and histogram</summary>
       <div class="help">${crit.help}</div>
       <div class="parts"></div>
     </details>`;
@@ -529,8 +533,9 @@ function updateCards() {
     if (document.activeElement !== slider) slider.value = crit.weight;
     card.querySelector(".w").textContent = crit.weight || "off";
     card.querySelector(".share").textContent = HS.isPreferred(crit) ? `${fmtPct(shares[crit.id])} of score` : "";
+    const bands = crit.parts.filter((p) => p.mode === "band").map((p) => HS.describePart(p));
     card.querySelector(".summary").textContent = HS.isPreferred(crit)
-      ? crit.parts.map((p) => (crit.parts.length > 1 ? `${p.label}: ` : "") + HS.describePart(p)).join("; ") + "."
+      ? (bands.length ? bands.join("; ") + "." : "")
       : "Not in your match score.";
     const noData = crit.parts.every((p) => Object.values(counties).every((c) => c.raw[p.metric] == null));
     if (noData) card.querySelector(".summary").textContent += " No data loaded yet.";

@@ -81,6 +81,7 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_10k double precisi
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_50k double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_100k double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_250k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_10k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_50k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_100k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_250k text;
