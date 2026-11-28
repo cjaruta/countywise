@@ -315,15 +315,13 @@ function themeSection(theme) {
       <button class="theme-head" aria-expanded="false">
         <span class="toggle" aria-hidden="true"></span>
         <span class="tname">${theme.label}</span>
-        <span class="tcount">${crits.length}</span>
         <span class="tsum"></span>
+        <span class="tlist">${crits.map((c) => c.label).join(" · ")}</span>
       </button>
-      ${crits.every((c) => c.filterOnly) ? "" : `<div class="crit-weight theme-weight">
-        <span class="lbl">Nice to have (all)</span>
-        <input type="range" class="tw" min="0" max="10" step="1" aria-label="Weight for every ${theme.label} criterion">
-        <span class="w twv"></span>
-        <span class="share tshare"></span>
-      </div>`}
+      ${crits.every((c) => c.filterOnly) ? "" : `<div class="theme-levels"><span class="lbl">Set all</span>
+        <span class="levels small" role="group" aria-label="Set every ${theme.label} criterion">${HS.LEVELS.filter(([id]) => id !== "must")
+          .map(([id, label]) => `<button type="button" class="lv lv-${id}" data-level="${id}">${label}</button>`).join("")}</span>
+        <span class="share tshare"></span></div>`}
       ${theme.note ? `<div class="hint tnote">${theme.note}</div>` : ""}
     </div>
     <div class="theme-body"></div>`;
@@ -337,12 +335,12 @@ function themeSection(theme) {
     sec.querySelector(".toggle").textContent = open ? "\u25BE" : "\u25B8";
   };
   setOpen(!!ui.open[theme.id]);
-  // The whole header bar toggles; the "Nice to have" slider below it does not.
+  // The whole header bar toggles; the "Set all" buttons below it don't.
   head.addEventListener("click", () => { ui.open[theme.id] = body.hidden; setOpen(body.hidden); saveUi(); });
-  sec.querySelector(".tw")?.addEventListener("input", (e) => {
-    for (const c of crits) { HS.setWeight(c, Number(e.target.value)); rerenderParts(c); }
+  sec.querySelectorAll(".theme-levels .lv").forEach((b) => b.addEventListener("click", () => {
+    for (const c of crits) { HS.setLevel(c, b.dataset.level); rerenderParts(c); }
     schedule();
-  });
+  }));
   return sec;
 }
 
@@ -356,21 +354,18 @@ function updateThemes() {
     const nPref = crits.filter(HS.isPreferred).length;
     const nReq = crits.reduce((a, c) => a + c.parts.filter(HS.isActive).length, 0);
     const share = crits.reduce((a, c) => a + shares[c.id], 0);
-    const same = crits.every((c) => c.weight === crits[0].weight);
-    const slider = sec.querySelector(".tw");
-    if (!slider) {   // filter-only theme (Location): just say whether it's limiting anything
+    if (crits.every((c) => c.filterOnly)) {   // Location: just say whether it's limiting anything
       sec.querySelector(".tsum").textContent = nReq ? HS.describeRequire(crits[0].parts[0]) : "anywhere";
       sec.classList.toggle("has-req", nReq > 0);
       continue;
     }
-    if (document.activeElement !== slider) {
-      slider.value = same ? crits[0].weight : Math.round(crits.reduce((a, c) => a + c.weight, 0) / crits.length);
-    }
-    sec.querySelector(".twv").textContent = same ? (crits[0].weight || "off") : "mix";
-    sec.querySelector(".tshare").textContent = share > 0 ? `${fmtPct(share)} of score` : "";
-    sec.querySelector(".tsum").textContent =
-      (nReq ? `${nReq} must-have${nReq > 1 ? "s" : ""} · ` : "") + `${nPref} of ${crits.length} ranked`;
+    const level = HS.levelOf(crits[0]);
+    const same = crits.every((c) => HS.levelOf(c) === level);
+    sec.querySelectorAll(".theme-levels .lv").forEach((b) => b.classList.toggle("on", same && b.dataset.level === level));
+    sec.querySelector(".tshare").textContent = share > 0 ? `${fmtPct(share)} of score` : "not scored";
+    sec.querySelector(".tsum").textContent = nReq ? `${nReq} must-have${nReq > 1 ? "s" : ""}` : "";
     sec.classList.toggle("has-req", nReq > 0);
+    sec.classList.toggle("all-off", nPref === 0 && nReq === 0);
   }
 }
 
@@ -427,31 +422,30 @@ function criterionCard(crit) {
   card.innerHTML = `
     <div class="crit-head">
       <span class="name">${crit.label}</span>
-      <span class="state"></span>
-      <button class="must-btn" title="Make this a must-have: counties that fail it are removed">Must-have</button>
+      <span class="must-badge" hidden>must-have</span>
+      <span class="share" title="Share of your match score"></span>
       <button class="view-btn" title="Show only ${crit.label} on the map" aria-label="Map ${crit.label}">Map</button>
     </div>
-    <div class="crit-weight">
-      <span class="lbl">Nice to have</span>
-      <input type="range" class="weight" min="0" max="10" step="1" value="${crit.weight}" aria-label="${crit.label} nice-to-have weight (0 = ignore, 10 = also a must-have)">
-      <span class="w"></span>
-      <span class="share" title="Share of your match score"></span>
-    </div>
-    <div class="dirs">${crit.parts.map((p, i) => `<div class="dir"><span class="dl">${crit.parts.length > 1 ? p.label : "Direction"}</span>
-      <select class="dirsel" data-slot="${i}" aria-label="${p.label}: what counts as better"></select></div>`).join("")}</div>
-    <div class="summary"></div>
+    <div class="levels" role="group" aria-label="How much ${crit.label} matters">${HS.LEVELS.map(([id, label]) => `<button type="button" class="lv lv-${id}" data-level="${id}">${label}</button>`).join("")}</div>
+    <div class="plain"></div>
     <div class="reqs"></div>
-    <details class="more"><summary>Limits and histogram</summary>
+    <details class="more"><summary>details</summary>
       <div class="help">${crit.help}</div>
+      <div class="dirs">${crit.parts.map((p, i) => `<div class="dir"><span class="dl">${crit.parts.length > 1 ? p.label : "What counts as better"}</span>
+        <select class="dirsel" data-slot="${i}" aria-label="${p.label}: what counts as better"></select></div>`).join("")}</div>
+      <div class="crit-weight"><span class="lbl">Exact weight</span>
+        <input type="range" class="weight" min="0" max="10" step="1" value="${crit.weight}" aria-label="${crit.label} exact weight, 0 to 10">
+        <span class="w"></span></div>
+      <div class="hint">Off 0 · Low 3 · Med 5 · High 8 · Must 10 (also a must-have). Each step doubles the pull.</div>
       <div class="parts"></div>
     </details>`;
-  card.querySelector(".weight").addEventListener("input", (e) => {
-    HS.setWeight(crit, Number(e.target.value));
+  card.querySelectorAll(".levels .lv").forEach((b) => b.addEventListener("click", () => {
+    HS.setLevel(crit, b.dataset.level);
     rerenderParts(crit);
     schedule();
-  });
-  card.querySelector(".must-btn").addEventListener("click", () => {
-    HS.setMust(crit, !crit.parts.some(HS.isActive), startingLimit);
+  }));
+  card.querySelector(".weight").addEventListener("input", (e) => {
+    HS.setWeight(crit, Number(e.target.value));
     rerenderParts(crit);
     schedule();
   });
@@ -680,8 +674,9 @@ function updateCards() {
     if (crit.filterOnly) { updateLocationCard(crit, card, byKey); continue; }
     const state = HS.state(crit);
     card.classList.toggle("off", state === "ignore");
-    card.querySelector(".state").textContent = STATE_LABEL[state];
-    card.querySelector(".state").className = `state ${state}`;
+    const level = HS.levelOf(crit);
+    card.querySelectorAll(".levels .lv").forEach((b) => b.classList.toggle("on", b.dataset.level === level));
+    card.querySelector(".must-badge").hidden = !crit.parts.some(HS.isActive);
     card.querySelector(".view-btn").classList.toggle("on", !!view && !view.info && view.crit === crit.id);
     card.querySelectorAll(".dirsel").forEach((sel) => {
       const part = crit.parts[Number(sel.dataset.slot)];
@@ -689,25 +684,17 @@ function updateCards() {
       if (!sel.options.length) sel.innerHTML = HS.directionOptions(part).map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
       if (document.activeElement !== sel) sel.value = cur;
     });
-    const isMust = crit.parts.some(HS.isActive);
-    const mb = card.querySelector(".must-btn");
-    mb.classList.toggle("on", isMust);
-    mb.textContent = isMust ? "Must-have: on" : "Must-have";
     const slider = card.querySelector(".weight");
     if (document.activeElement !== slider) slider.value = crit.weight;
     card.querySelector(".w").textContent = crit.weight || "off";
     card.querySelector(".share").textContent = HS.isPreferred(crit) ? `${fmtPct(shares[crit.id])} of score` : "";
-    const bands = crit.parts.filter((p) => p.mode === "band").map((p) => HS.describePart(p));
-    card.querySelector(".summary").textContent = HS.isPreferred(crit)
-      ? (bands.length ? bands.join("; ") + "." : "")
-      : "Not in your match score.";
     const noData = crit.parts.every((p) => Object.values(counties).every((c) => c.raw[p.metric] == null));
-    if (noData) card.querySelector(".summary").textContent += " No data loaded yet.";
+    card.querySelector(".plain").textContent = HS.plainLine(crit) + (noData ? " · no data loaded yet" : "");
     // Active requirements, each with what it removes.
     card.querySelector(".reqs").innerHTML = crit.parts.map((part, i) => {
       const r = byKey[HS.reqKey(crit, i)];
       if (!r) return "";
-      return `<div class="cut">Must-have: ${HS.describeRequire(part)} · removes ${r.removes.toLocaleString()}` +
+      return `<div class="cut">${HS.describeRequire(part)} · removes ${r.removes.toLocaleString()}` +
         (r.onlyThis ? ` (${r.onlyThis.toLocaleString()} only by this)` : "") +
         (r.unknown ? ` · ${r.unknown.toLocaleString()} no data` : "") + `</div>`;
     }).join("");

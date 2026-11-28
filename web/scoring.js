@@ -158,7 +158,7 @@ HS.DEFAULT_CRITERIA = [
     parts: [
       { metric: "density_per_sqmi", ramp: "people", label: "Population density", unit: "people/sq mi", digits: 0, mode: "lower", mix: 1,
         reqDefault: { max: 50 } },
-      { metric: "rucc_2023", ramp: "people", reverse: true, label: "Rural-urban code (1 metro, 9 rural)", unit: "", digits: 0, mode: "higher", mix: 1,
+      { metric: "rucc_2023", ramp: "people", reverse: true, label: "How rural (USDA code: 1 metro, 9 most rural)", unit: "", digits: 0, mode: "higher", mix: 1,
         reqDefault: { min: 4 } },
     ] },
   { id: "remote", label: "Town for errands", theme: "access", weight: 3,
@@ -526,8 +526,17 @@ HS.describePart = (part) => {
     case "lower": return "Less is better (percentile)";
     case "bool": return part.good === false ? "Better without it" : "Better with it";
     case "band": {
-      const full = part.curve.filter(([, y]) => y >= 100).map(([x]) => x);
-      return full.length ? `Ideal: ${fmtNum(Math.min(...full))} to ${fmtNum(Math.max(...full))} ${part.unit}` : "Custom curve";
+      const pts = [...part.curve].sort((a, b) => a[0] - b[0]);
+      const full = pts.filter(([, y]) => y >= 100).map(([x]) => x);
+      if (!full.length) return "Custom curve";
+      const lo = Math.min(...full), hi = Math.max(...full);
+      const money = part.unit === "$" || part.unit === "$/acre";
+      const v = (x) => (money ? `$${fmtNum(x)}` : fmtNum(x));
+      const u = money ? (part.unit === "$/acre" ? "/acre" : "") : part.unit ? ` ${part.unit}` : "";
+      // Closer-is-better curves read "best at 20 min or less"; open-ended tops read "best at X or more".
+      if (lo === pts[0][0]) return `Best at ${v(hi)}${u} or less`;
+      if (hi === pts[pts.length - 1][0]) return `Best at ${v(lo)}${u} or more`;
+      return `Ideal: ${v(lo)} to ${v(hi)}${u}`;
     }
     default: return "";
   }
@@ -537,6 +546,34 @@ HS.describePart = (part) => {
 HS.directionOptions = (part) => (part.mode === "bool"
   ? [["false", "Better without it"], ["true", "Better with it"]]
   : [["higher", "More is better"], ["lower", "Less is better"], ["band", "Ideal range"]]);
+
+// ---------- importance levels (the Off / Low / Med / High / Must buttons) ----------
+
+HS.LEVELS = [["off", "Off", 0], ["low", "Low", 3], ["med", "Med", 5], ["high", "High", 8], ["must", "Must", 10]];
+
+/** Which button a weight falls under (presets and searches can set in-between weights like 4 or 7). */
+HS.levelOf = (crit) => {
+  const w = crit.weight;
+  return w <= 0 ? "off" : w >= 10 ? "must" : w >= 7 ? "high" : w >= 4 ? "med" : "low";
+};
+
+/** Set a level. Must = weight 10 plus its standard must-have; Off also drops its must-haves. */
+HS.setLevel = (crit, level) => {
+  if (level === "off") { HS.setMust(crit, false); crit.weight = 0; return; }
+  HS.setWeight(crit, HS.LEVELS.find((l) => l[0] === level)[2]);
+};
+
+/** One plain-English line about what a criterion measures and which way is better. */
+HS.plainLine = (crit) => {
+  const dir = (p) => (p.mode === "higher" ? "more is better" : p.mode === "lower" ? "less is better"
+    : p.mode === "band" ? HS.describePart(p).replace(/^Ideal: /, "ideal ").replace(/^Best/, "best")
+    : p.mode === "bool" ? (p.good === false ? "better without" : "better with") : "");
+  const dirs = crit.parts.map(dir);
+  const short = (p) => p.label.split(" (")[0];
+  const extra = crit.parts.length > 1 && crit.parts[0].mix > crit.parts[1].mix ? ` (${short(crit.parts[0]).toLowerCase()} counts double)` : "";
+  if (dirs.every((d) => d === dirs[0])) return `${crit.parts.map(short).join(" and ")} · ${dirs[0]}${extra}`;
+  return crit.parts.map((p, i) => `${short(p)}: ${dirs[i]}`).join(" · ");
+};
 
 /** Plain-English requirement, e.g. "Annual precipitation 25 to 60 in". */
 HS.describeRequire = (part) => {
@@ -591,13 +628,13 @@ HS.reasons = (settings, result) => {
 // ---------- presets ----------
 // Each preset starts from the defaults, then sets weights (unlisted criteria keep their
 // default weight) and switches requirements on. Requirement values are in real units.
-// Weights double per step, so presets use a narrow 1-7 range: a 7 is 4x a 5.
+// Presets use the button values (High 8, Med 5, Low 3) so what they emphasize is visible on the cards.
 HS.PRESETS = [
   { id: "balanced", label: "Balanced", blurb: "Every criterion at its default weight, no requirements." },
   { id: "offgrid", label: "Off-grid homestead",
     blurb: "Sun for solar, rain and soil for food, rural and affordable. Requires 120+ frost-free days, 20+ in of rain, under 50 people/sq mi.",
-    weights: { solar: 7, rain: 6, soil: 6, rural: 6, growing: 5, drought: 5, cost: 5, terrain: 4, community: 4,
-      near_city: 1, remote: 2, internet: 2, healthcare: 2, air: 2 },
+    weights: { solar: 8, rain: 8, soil: 8, rural: 8, growing: 5, drought: 5, cost: 5, terrain: 5, community: 5,
+      near_city: 3, remote: 3, internet: 3, healthcare: 3, air: 3 },
     requires: [
       { crit: "growing", slot: 0, min: 120, max: null },
       { crit: "rain", slot: 0, min: 20, max: null },
@@ -605,8 +642,8 @@ HS.PRESETS = [
     ] },
   { id: "smallfarm", label: "Small farm near town",
     blurb: "Good soil and season within reach of a city, with internet and doctors. Requires a 50k+ city within 45 min, 75%+ broadband, 40+ doctors per 100k.",
-    weights: { soil: 7, growing: 6, near_city: 6, internet: 5, rain: 5, community: 5, healthcare: 5, crime: 5,
-      remote: 4, solar: 3, rural: 3, cost: 4, property_tax: 3, tax: 2, migration: 2 },
+    weights: { soil: 8, growing: 8, near_city: 3, internet: 5, rain: 5, community: 5, healthcare: 5, crime: 5,
+      remote: 5, solar: 3, rural: 5, cost: 8, property_tax: 3, tax: 3, migration: 3 },
     requires: [
       { crit: "near_city", slot: 0, metric: "drive_min_50k", min: null, max: 45 },
       { crit: "internet", slot: 0, min: 75, max: null },
@@ -614,7 +651,7 @@ HS.PRESETS = [
     ] },
   { id: "cheap", label: "Cheap and low-tax",
     blurb: "Lowest home and land prices and taxes, safe and low-hazard. Requires no state income tax and a median home under $200,000.",
-    weights: { cost: 7, property_tax: 6, tax: 5, crime: 5, hazard: 4, rural: 4, growing: 4, rain: 4,
+    weights: { cost: 8, property_tax: 8, tax: 5, crime: 5, hazard: 5, rural: 5, growing: 5, rain: 5,
       solar: 3, soil: 3, near_city: 3 },
     requires: [
       { crit: "tax", slot: 0, min: null, max: null },

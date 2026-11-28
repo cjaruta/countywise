@@ -240,3 +240,26 @@ svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .chip .cphrase { font-style: italic; color: #333; }
 .chip .carrow { color: var(--muted); }
 .chip .cx { position: absolute; right: 4px; top: 2px; border: none; background: none; font-size: 15px; line-height: 1; color: #666; }
+
+/* UI cleanup: level buttons, plain lines, theme bars that list their criteria */
+.levels { display: flex; margin: 6px 0 2px; border: 1px solid #c9cfc9; border-radius: 6px; overflow: hidden; }
+.levels .lv { flex: 1; border: none; border-right: 1px solid #c9cfc9; background: #fff; padding: 5px 0; font-size: 12px; color: #444; }
+.levels .lv:last-child { border-right: none; }
+.levels .lv:hover { background: #f1f6f1; }
+.levels .lv.on { background: var(--accent); color: #fff; font-weight: 600; }
+.levels .lv-off.on { background: #888; }
+.levels .lv-must { color: #8a4b00; font-weight: 600; }
+.levels .lv-must.on { background: #8a4b00; color: #fff; }
+.levels.small { display: inline-flex; margin: 0; flex: 1; }
+.levels.small .lv { padding: 3px 0; font-size: 11px; }
+.crit .plain { font-size: 12px; color: #555; margin: 2px 0; }
+.crit .must-badge { font-size: 11px; background: #8a4b00; color: #fff; border-radius: 8px; padding: 0 7px; }
+.crit .crit-head .share { font-size: 11px; color: var(--muted); }
+.crit.off .levels { opacity: 0.85; }
+.crit.off .plain { color: #999; }
+.theme-head { flex-wrap: wrap; }
+.theme-head .tlist { flex-basis: 100%; padding-left: 22px; font-size: 11px; color: var(--muted); font-weight: 400; }
+.theme-levels { display: flex; align-items: center; gap: 6px; margin: 4px 0 2px 22px; font-size: 12px; }
+.theme-levels .lbl { color: var(--muted); }
+.theme-levels .share { width: 70px; text-align: right; color: var(--muted); font-size: 11px; }
+.theme.all-off .theme-bar { opacity: 0.75; }
