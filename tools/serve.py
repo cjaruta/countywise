@@ -20,6 +20,12 @@ RANGE = re.compile(r"bytes=(\d*)-(\d*)$")
 class RangeHandler(SimpleHTTPRequestHandler):
     """Serve files normally, but answer single byte-range requests with 206."""
 
+    def end_headers(self):
+        # Make the browser re-check files on every load (a quick 304 if unchanged),
+        # so edits to app.js / scoring.js / data show up without a hard refresh.
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def send_head(self):
         match = RANGE.match(self.headers.get("Range", ""))
         path = self.translate_path(self.path)
