@@ -679,8 +679,31 @@ function curveEditor(part) {
     <span class="hint">Straight lines between points; flat beyond the ends.</span></div>`;
 }
 
+// ---------- presets ----------
+
+function buildPresets() {
+  const el = document.getElementById("presets");
+  el.innerHTML = HS.PRESETS.map((p) => `<button class="small preset" data-preset="${p.id}">${p.label}</button>`).join("");
+  el.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+    // Replaces weights and requirements; keeps color, top-N, and missing-data choices.
+    settings = HS.applyPreset(b.dataset.preset, settings);
+    view = null;
+    syncModeControls();
+    buildCriteriaUI();
+    schedule();
+  }));
+}
+
+/** Highlight the preset the current settings started from, and say what it does. */
+function syncPresets() {
+  document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("on", b.dataset.preset === settings.preset));
+  const p = HS.PRESETS.find((x) => x.id === settings.preset);
+  document.getElementById("preset-blurb").textContent = p ? `${p.label}: ${p.blurb} Change anything below.` : "";
+}
+
 /** Put the color/top-N/missing-data controls in sync with settings (on load and after reset). */
 function syncModeControls() {
+  syncPresets();
   document.getElementById("color-scale").value = settings.colorScale;
   document.getElementById("top-n").value = settings.topN;
   document.getElementById("missing").value = settings.missing;
@@ -691,6 +714,7 @@ document.getElementById("top-n").addEventListener("change", (e) => {
   const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
   settings.topN = n; e.target.value = n; schedule();
 });
+buildPresets();
 syncModeControls();
 
 document.getElementById("reset").addEventListener("click", () => {
@@ -701,16 +725,19 @@ document.getElementById("reset").addEventListener("click", () => {
   schedule();
 });
 
-// ---------- top 20 ----------
+// ---------- top 25 ----------
+
+const TOP_N_LIST = 25;
 
 function renderTopList() {
   const top = Object.entries(results)
     .filter(([, r]) => r.passes && r.total !== null)
     .sort((a, b) => b[1].total - a[1].total)
-    .slice(0, 20);
+    .slice(0, TOP_N_LIST);
   const list = document.getElementById("top-list");
   list.innerHTML = top.length
-    ? top.map(([g, r]) => `<li data-geoid="${g}">${names[g]}<span class="score">${Math.round(r.total)}</span></li>`).join("")
+    ? top.map(([g, r]) => `<li data-geoid="${g}">${names[g]}<span class="score">${Math.round(r.total)}</span>
+        <div class="why">${HS.reasons(settings, r)}${r.unknown.length ? " · some requirements unchecked (no data)" : ""}</div></li>`).join("")
     : "<p class='hint'>No counties meet your requirements.</p>";
   list.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
     const g = li.dataset.geoid;
@@ -753,6 +780,9 @@ function renderDetails(geoid) {
     <div class="total">Match score: <b>${r.total === null
       ? `not enough data (${r.nScores} of ${r.needed} needed)` : Math.round(r.total) + " / 100"}</b></div>
     ${r.passes ? "" : `<div class="filtered">Ruled out: fails ${r.fails.length || "missing-data"} requirement${r.fails.length === 1 ? "" : "s"}.</div>`}
+    ${whyHtml(r)}
+    ${reqStatusHtml(geoid)}
+    <h3 class="group-head">All criteria</h3>
     ${rows}
     ${HS.INFO_LAYERS.map((l) => `<div class="drow info"><div class="top"><span class="cname">${l.label}</span>
       <span class="nums">not scored</span></div>${l.parts.map((p) =>
@@ -761,6 +791,36 @@ function renderDetails(geoid) {
     Percentile scores are relative to all loaded counties.</p>`;
   el.querySelector(".close").addEventListener("click", () => select(null));
   el.hidden = false;
+}
+
+/**
+ * "Why this score": the match score as 50 (an average county) plus what each
+ * preference adds or subtracts. The deltas sum exactly to the score.
+ */
+function whyHtml(r) {
+  const ex = HS.explain(settings, r);
+  if (!ex.length) return "";
+  const maxAbs = Math.max(...ex.map((e) => Math.abs(e.delta)), 0.001);
+  const row = (e) => `<div class="why-row"><span class="wl">${e.crit.label}</span>
+      <span class="wbar"><span class="${e.delta >= 0 ? "up" : "down"}" style="width:${(50 * Math.abs(e.delta)) / maxAbs}%;
+        ${e.delta >= 0 ? "left:50%" : "right:50%"}"></span></span>
+      <span class="wv">${e.delta >= 0 ? "+" : "\u2212"}${Math.abs(e.delta).toFixed(1)}</span></div>`;
+  return `<h3 class="group-head">Why this score</h3>
+    <div class="hint">Starts at 50 (an average county). Each preference adds or subtracts by how far its score is from 50, times its weight.</div>
+    ${ex.map(row).join("")}
+    <div class="why-row total"><span class="wl">Match score</span><span></span><span class="wv">${r.total.toFixed(1)}</span></div>`;
+}
+
+/** Every active requirement for this county: passes, fails (by how much), or can't check. */
+function reqStatusHtml(geoid) {
+  if (!analysis.reqs.length) return "";
+  const r = results[geoid];
+  const rows = analysis.reqs.map((q) => {
+    const status = r.fails.includes(q.key) ? `<span class="filtered">fails (${missText(q.part, counties[geoid])})</span>`
+      : r.unknown.includes(q.key) ? `<span class="hint">can't check: no data</span>` : `<span class="pass">passes</span>`;
+    return `<div class="req-row"><span>${HS.describeRequire(q.part)}</span>${status}</div>`;
+  }).join("");
+  return `<h3 class="group-head">Your requirements</h3>${rows}`;
 }
 
 // ---------- hover + click ----------

@@ -174,3 +174,19 @@ svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .near-list li { cursor: pointer; margin: 3px 0; }
 .near-list li:hover b { text-decoration: underline; }
 .near-list .score { float: right; color: var(--muted); }
+
+/* M7 step 4: presets, why-this-score, top list reasons */
+.presets { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; font-size: 12px; margin: 4px 0; }
+.presets .lbl { color: var(--muted); margin-right: 2px; }
+#presets { display: contents; }
+.why-row { display: grid; grid-template-columns: 1fr 90px 40px; gap: 6px; align-items: center; font-size: 12px; margin: 2px 0; }
+.why-row.total { font-weight: 700; border-top: 1px solid var(--border); padding-top: 3px; }
+.why-row .wbar { position: relative; height: 8px; background: #f2f2f2; border-radius: 4px; }
+.why-row .wbar::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; border-left: 1px solid #999; }
+.why-row .wbar span { position: absolute; top: 0; bottom: 0; }
+.why-row .wbar .up { background: #31a354; }
+.why-row .wbar .down { background: #e34a33; }
+.why-row .wv { text-align: right; font-variant-numeric: tabular-nums; }
+.req-row { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; margin: 2px 0; }
+.req-row .pass { color: var(--accent); }
+#top-list .why { font-size: 11px; color: var(--muted); }

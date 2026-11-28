@@ -226,7 +226,7 @@ HS.defaultSettings = () => {
       delete part.reqDefault;
     }
   }
-  return { version: HS.SETTINGS_VERSION, colorScale: "relative", topN: 0, missing: "keep", criteria };
+  return { version: HS.SETTINGS_VERSION, preset: "balanced", colorScale: "relative", topN: 0, missing: "keep", criteria };
 };
 
 /** Straight-line interpolation through [x, y] points; flat beyond the ends. Same as SQL piecewise(). */
@@ -394,6 +394,7 @@ HS.mergeSettings = (saved) => {
   if (["relative", "absolute"].includes(saved.colorScale)) base.colorScale = saved.colorScale;
   if (Number.isInteger(saved.topN) && saved.topN >= 0) base.topN = saved.topN;
   if (["keep", "drop"].includes(saved.missing)) base.missing = saved.missing;
+  if (HS.PRESETS.some((p) => p.id === saved.preset)) base.preset = saved.preset;
   for (const crit of base.criteria) {
     const s = (saved.criteria || []).find((c) => c.id === crit.id);
     if (!s) continue;
@@ -442,9 +443,89 @@ HS.describeRequire = (part) => {
     return `Must be: ${part.good === false ? cats[0] : cats[1]}`;
   }
   const { min, max } = part.require;
-  const u = part.unit ? ` ${part.unit}` : "";
-  if (min !== null && max !== null) return `${part.label} ${fmtNum(min)} to ${fmtNum(max)}${u}`;
-  if (min !== null) return `${part.label} at least ${fmtNum(min)}${u}`;
-  if (max !== null) return `${part.label} at most ${fmtNum(max)}${u}`;
+  // Dollar amounts read "$200,000" and "$5,000/acre"; other units go after the number.
+  const f = (x) => (part.unit === "$" ? `$${fmtNum(x)}` : part.unit === "$/acre" ? `$${fmtNum(x)}/acre`
+    : `${fmtNum(x)}${part.unit ? ` ${part.unit}` : ""}`);
+  const bare = (x) => (part.unit === "$" || part.unit === "$/acre" ? `$${fmtNum(x)}` : fmtNum(x));
+  if (min !== null && max !== null) return `${part.label} ${bare(min)} to ${f(max)}`;
+  if (min !== null) return `${part.label} at least ${f(min)}`;
+  if (max !== null) return `${part.label} at most ${f(max)}`;
   return `${part.label}: no limit set`;
+};
+
+// ---------- explanations ----------
+
+/**
+ * Why a county scored what it did. The match score equals 50 plus the sum of each
+ * preferred criterion's "delta": weight x (sub-score - 50) / total weight. A criterion
+ * scoring above 50 pushes the county up, below 50 pulls it down, in proportion to its weight.
+ * Returns [{ crit, sub, delta }] sorted from biggest help to biggest hurt (empty without a total).
+ */
+HS.explain = (settings, result) => {
+  if (result.total === null) return [];
+  const used = settings.criteria.filter((c) => HS.isPreferred(c) && result.subs[c.id] !== null);
+  const w = used.reduce((a, c) => a + c.weight, 0);
+  return used.map((c) => ({ crit: c, sub: result.subs[c.id], delta: (c.weight * (result.subs[c.id] - 50)) / w }))
+    .sort((a, b) => b.delta - a.delta);
+};
+
+HS.STRONG = 80;   // sub-score at or above: a strength worth naming
+HS.WEAK = 30;     // sub-score at or below: a weakness worth naming
+
+/** Short reason line for a ranked county: up to 2 strengths and 1 weakness that moved its score most. */
+HS.reasons = (settings, result) => {
+  const ex = HS.explain(settings, result);
+  const strong = ex.filter((e) => e.sub >= HS.STRONG).slice(0, 2);
+  const weak = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1);
+  const fmt = (list) => list.map((e) => `${e.crit.label} ${Math.round(e.sub)}`).join(", ");
+  return [strong.length ? `Strong: ${fmt(strong)}` : "", weak.length ? `Weak: ${fmt(weak)}` : ""].filter(Boolean).join(" · ");
+};
+
+// ---------- presets ----------
+// Each preset starts from the defaults, then sets weights (unlisted criteria keep their
+// default weight) and switches requirements on. Requirement values are in real units.
+HS.PRESETS = [
+  { id: "balanced", label: "Balanced", blurb: "Every criterion at its default weight, no requirements." },
+  { id: "offgrid", label: "Off-grid homestead",
+    blurb: "Sun for solar, rain and soil for food, rural and affordable. Requires 120+ frost-free days, 20+ in of rain, under 50 people/sq mi.",
+    weights: { solar: 10, rain: 8, soil: 8, growing: 6, drought: 6, terrain: 5, rural: 8, community: 5, cost: 6,
+      near_city: 1, internet: 2, healthcare: 2, air: 2 },
+    requires: [
+      { crit: "growing", slot: 0, min: 120, max: null },
+      { crit: "rain", slot: 0, min: 20, max: null },
+      { crit: "rural", slot: 0, min: null, max: 50 },
+    ] },
+  { id: "smallfarm", label: "Small farm near town",
+    blurb: "Good soil and season within reach of a city, with internet and doctors. Requires a 50k+ city within 45 min, 75%+ broadband, 40+ doctors per 100k.",
+    weights: { soil: 9, growing: 8, rain: 6, community: 6, near_city: 8, internet: 7, healthcare: 6, crime: 6,
+      solar: 3, rural: 3, cost: 4, property_tax: 3, tax: 2, migration: 2 },
+    requires: [
+      { crit: "near_city", slot: 0, metric: "drive_min_50k", min: null, max: 45 },
+      { crit: "internet", slot: 0, min: 75, max: null },
+      { crit: "healthcare", slot: 0, min: 40, max: null },
+    ] },
+  { id: "cheap", label: "Cheap and low-tax",
+    blurb: "Lowest home and land prices and taxes, safe and low-hazard. Requires no state income tax and a median home under $200,000.",
+    weights: { cost: 10, property_tax: 9, tax: 6, crime: 7, hazard: 5, rural: 4, growing: 4, rain: 4,
+      solar: 3, soil: 3, near_city: 3 },
+    requires: [
+      { crit: "tax", slot: 0, min: null, max: null },
+      { crit: "cost", slot: 0, min: null, max: 200000 },
+    ] },
+];
+
+/** Fresh settings for a preset (keeps the user's color, top-N and missing-data choices if given). */
+HS.applyPreset = (id, keep = {}) => {
+  const s = HS.defaultSettings();
+  for (const k of ["colorScale", "topN", "missing"]) if (keep[k] !== undefined) s[k] = keep[k];
+  const preset = HS.PRESETS.find((p) => p.id === id);
+  if (!preset) return s;
+  s.preset = id;
+  for (const [cid, w] of Object.entries(preset.weights || {})) s.criteria.find((c) => c.id === cid).weight = w;
+  for (const r of preset.requires || []) {
+    const part = s.criteria.find((c) => c.id === r.crit).parts[r.slot];
+    if (r.metric) part.metric = r.metric;
+    part.require = { on: true, min: r.min, max: r.max };
+  }
+  return s;
 };

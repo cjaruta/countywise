@@ -15,11 +15,13 @@
     </header>
     <nav class="tabs" role="tablist">
       <button class="tab active" data-tab="scoring">Scoring</button>
-      <button class="tab" data-tab="top">Top 20</button>
+      <button class="tab" data-tab="top">Top 25</button>
       <button class="tab" data-tab="about">About</button>
     </nav>
 
     <section id="tab-scoring" class="tab-body">
+      <div class="presets"><span class="lbl">Start from</span><span id="presets"></span></div>
+      <p id="preset-blurb" class="hint"></p>
       <p class="hint">For each criterion: <b>Prefer</b> it (weight 0-10; 0 = ignore) to count it in the match score,
         and/or <b>Require</b> a limit in real units (under "Require limits") to rule out counties outside it.</p>
       <div class="modebar">
@@ -42,7 +44,7 @@
     </section>
 
     <section id="tab-top" class="tab-body" hidden>
-      <p class="hint">Best-matching counties that meet your requirements. Click to zoom.</p>
+      <p class="hint">Best-matching counties that meet your requirements, with what lifted or held back each score. Click to zoom.</p>
       <ol id="top-list"></ol>
     </section>
 
