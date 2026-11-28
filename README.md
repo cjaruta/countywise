@@ -2,18 +2,18 @@
 
 Scores every county in the lower 48 U.S. states for homesteading on 12 criteria (sun, growing season, rainfall, soil, terrain, rurality, distance to town, in-migration, cost, natural hazards, small-farm community, state income tax) and shows the results on an interactive map. Built entirely from free, public data.
 
-Status: work in progress (6 states so far; whole country coming).
+Status: work in progress. All 3,109 counties in the lower 48 are scored; deployment coming.
 
 ## How it works
-A Python pipeline downloads each public dataset once, loads it into PostGIS, turns it into one number per county, and scores each criterion 0-100 in SQL. A static MapLibre page combines the scores with your weights in the browser.
+A Python pipeline downloads each public dataset once, loads it into PostGIS, turns it into one number per county, and scores each criterion 0-100 in SQL. A static MapLibre page (county shapes as PMTiles vector tiles) scores counties in the browser using your weights and your own scoring preferences: more/less is better, or an ideal range you draw. tippecanoe runs in Docker.
 
 ## Run it locally
 Requires Docker and [uv](https://docs.astral.sh/uv/).
 ```
 make db-up
-make pipeline STATES="TN ME WA PA NH OH"
+make pipeline STATES=ALL     # first run downloads ~10 GB and takes ~1 hour; later runs ~5 min
 make check
-make serve        # http://localhost:8000
+make serve                   # http://localhost:8000
 ```
 
 ## Sources
