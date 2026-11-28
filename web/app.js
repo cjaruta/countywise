@@ -45,6 +45,11 @@ function saveSettings() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* private mode etc. */ }
 }
 
+// Which theme sections are open. Only a convenience, so it lives apart from settings.
+const UI_KEY = "homestead-scout-ui";
+let ui = (() => { try { return JSON.parse(localStorage.getItem(UI_KEY)) || { open: {} }; } catch { return { open: {} }; } })();
+function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }
+
 // ---------- formatting ----------
 
 function fmtValue(part, v) {
@@ -276,13 +281,7 @@ function setView(next) {
 function buildCriteriaUI() {
   const root = document.getElementById("criteria");
   root.innerHTML = "";
-  for (const theme of HS.THEMES) {
-    const head = document.createElement("h3");
-    head.className = "group-head";
-    head.innerHTML = theme.label + (theme.note ? ` <span class='hint'>(${theme.note})</span>` : "");
-    root.appendChild(head);
-    settings.criteria.filter((c) => c.theme === theme.id).forEach((crit) => root.appendChild(criterionCard(crit)));
-  }
+  for (const theme of HS.THEMES) root.appendChild(themeSection(theme));
   const info = document.createElement("div");
   info.className = "info-layers";
   info.innerHTML = `<h3 class="group-head">Data layers <span class="hint">(view only, never scored)</span></h3>` +
@@ -294,6 +293,70 @@ function buildCriteriaUI() {
     setView(view && view.info && view.crit === layer.id ? null : { crit: layer.id, part: layer.parts[0].metric, info: true });
   }));
   root.appendChild(info);
+}
+
+/**
+ * One collapsible theme: header with a summary and a "Prefer all" slider that
+ * sets every criterion in the theme at once; the criterion cards inside.
+ */
+function themeSection(theme) {
+  const crits = settings.criteria.filter((c) => c.theme === theme.id);
+  const sec = document.createElement("div");
+  sec.className = "theme";
+  sec.dataset.theme = theme.id;
+  sec.innerHTML = `
+    <div class="theme-head">
+      <button class="toggle" aria-label="Show or hide ${theme.label}"></button>
+      <span class="tname">${theme.label}</span>
+      <span class="tsum"></span>
+    </div>
+    <div class="crit-weight theme-weight">
+      <span class="lbl">Prefer all</span>
+      <input type="range" class="tw" min="0" max="10" step="1" aria-label="Weight for every ${theme.label} criterion">
+      <span class="w twv"></span>
+      <span class="share tshare"></span>
+    </div>
+    ${theme.note ? `<div class="hint">${theme.note}</div>` : ""}
+    <div class="theme-body"></div>`;
+  const body = sec.querySelector(".theme-body");
+  crits.forEach((crit) => body.appendChild(criterionCard(crit)));
+  const setOpen = (open) => {
+    body.hidden = !open;
+    sec.classList.toggle("open", open);
+    sec.querySelector(".toggle").textContent = open ? "\u25BE" : "\u25B8";
+  };
+  setOpen(!!ui.open[theme.id]);
+  const toggle = () => { ui.open[theme.id] = body.hidden; setOpen(body.hidden); saveUi(); };
+  sec.querySelector(".toggle").addEventListener("click", toggle);
+  sec.querySelector(".tname").addEventListener("click", toggle);
+  sec.querySelector(".tw").addEventListener("input", (e) => {
+    for (const c of crits) c.weight = Number(e.target.value);
+    schedule();
+  });
+  return sec;
+}
+
+/** Theme headers: how many criteria are preferred/required, the theme's share, and the slider. */
+function updateThemes() {
+  const shares = HS.shares(settings);
+  for (const theme of HS.THEMES) {
+    const sec = document.querySelector(`.theme[data-theme="${theme.id}"]`);
+    if (!sec) continue;
+    const crits = settings.criteria.filter((c) => c.theme === theme.id);
+    const nPref = crits.filter(HS.isPreferred).length;
+    const nReq = crits.reduce((a, c) => a + c.parts.filter(HS.isActive).length, 0);
+    const share = crits.reduce((a, c) => a + shares[c.id], 0);
+    const same = crits.every((c) => c.weight === crits[0].weight);
+    const slider = sec.querySelector(".tw");
+    if (document.activeElement !== slider) {
+      slider.value = same ? crits[0].weight : Math.round(crits.reduce((a, c) => a + c.weight, 0) / crits.length);
+    }
+    sec.querySelector(".twv").textContent = same ? (crits[0].weight || "off") : "mix";
+    sec.querySelector(".tshare").textContent = share > 0 ? `${fmtPct(share)} of score` : "";
+    sec.querySelector(".tsum").textContent =
+      `${nPref} of ${crits.length} preferred` + (nReq ? ` · ${nReq} required` : "");
+    sec.classList.toggle("has-req", nReq > 0);
+  }
 }
 
 function criterionCard(crit) {
@@ -314,7 +377,7 @@ function criterionCard(crit) {
     </div>
     <div class="summary"></div>
     <div class="reqs"></div>
-    <details><summary>Require limits and scoring details</summary>
+    <details><summary>Limits (with histogram) and scoring details</summary>
       <div class="help">${crit.help}</div>
       <div class="parts"></div>
     </details>`;
@@ -358,6 +421,8 @@ function updateCards() {
     card.querySelector(".state").textContent = STATE_LABEL[state];
     card.querySelector(".state").className = `state ${state}`;
     card.querySelector(".view-btn").classList.toggle("on", !!view && !view.info && view.crit === crit.id);
+    const slider = card.querySelector(".weight");
+    if (document.activeElement !== slider) slider.value = crit.weight;
     card.querySelector(".w").textContent = crit.weight || "off";
     card.querySelector(".share").textContent = HS.isPreferred(crit) ? `${fmtPct(shares[crit.id])} of score` : "";
     card.querySelector(".summary").textContent = HS.isPreferred(crit)
@@ -374,11 +439,79 @@ function updateCards() {
         (r.unknown ? ` · ${r.unknown.toLocaleString()} no data` : "") + `</div>`;
     }).join("");
   }
+  document.querySelectorAll(".part[data-crit]").forEach((box) => {
+    const part = critById(box.dataset.crit).parts[Number(box.dataset.slot)];
+    box.querySelector(".hist").innerHTML = histHtml(part);
+  });
+  updateThemes();
+}
+
+// ---------- histograms ----------
+
+const HIST_BINS = 40;
+const histCache = {};   // metric -> { lo, hi, bins, values } (values sorted; the data never changes)
+
+/**
+ * Distribution of one measurement across all counties. The axis spans the 1st to
+ * 99th percentile so a few extreme counties (Loving County, TX) don't squash the
+ * rest; values beyond the ends are counted in the end bars.
+ */
+function histogram(metric) {
+  if (metric in histCache) return histCache[metric];
+  const v = Object.values(counties).map((c) => c.raw[metric]).filter((x) => typeof x === "number").sort((a, b) => a - b);
+  if (!v.length) return (histCache[metric] = null);
+  const q = (p) => v[Math.min(v.length - 1, Math.floor(p * (v.length - 1)))];
+  let lo = q(0.01), hi = q(0.99);
+  if (hi <= lo) { lo = v[0]; hi = v[v.length - 1]; }
+  if (hi <= lo) hi = lo + 1;
+  const bins = new Array(HIST_BINS).fill(0);
+  for (const x of v) bins[Math.max(0, Math.min(HIST_BINS - 1, Math.floor(((x - lo) / (hi - lo)) * HIST_BINS)))]++;
+  return (histCache[metric] = { lo, hi, bins, values: v });
+}
+
+/** Small SVG histogram with the requirement drawn on it, plus "N counties outside". */
+function histHtml(part) {
+  const req = part.require;
+  if (part.mode === "bool") {
+    const vals = Object.values(counties).map((c) => c.raw[part.metric]).filter((x) => typeof x === "boolean");
+    const yes = vals.filter(Boolean).length;
+    const cats = part.categories || ["No state income tax", "Has a state income tax"];
+    const bad = part.good === false ? yes : vals.length - yes;
+    return `<div class="hist-note">${cats[0]}: ${(vals.length - yes).toLocaleString()} counties · ${cats[1]}: ${yes.toLocaleString()}.
+      Requiring it rules out ${bad.toLocaleString()}${req.on ? "" : " (not required)"}.</div>`;
+  }
+  const h = histogram(part.metric);
+  if (!h) return "<div class='hint'>No data loaded yet.</div>";
+  const { min, max } = req;
+  const hasLimit = min !== null || max !== null;
+  const W = 240, H = 40, bw = W / HIST_BINS, peak = Math.max(...h.bins);
+  const xOf = (val) => Math.max(0, Math.min(W, ((val - h.lo) / (h.hi - h.lo)) * W));
+  const inside = (val) => (min === null || val >= min) && (max === null || val <= max);
+  const outCls = req.on ? "out" : "out-preview";
+  const bars = h.bins.map((c, i) => {
+    if (!c) return "";
+    const mid = h.lo + ((i + 0.5) * (h.hi - h.lo)) / HIST_BINS;
+    const bh = Math.max(1.5, (c / peak) * (H - 2));
+    return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(H - bh).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${bh.toFixed(1)}"
+      class="${!hasLimit || inside(mid) ? "in" : outCls}"><title>${c} counties</title></rect>`;
+  }).join("");
+  const lines = [min, max].filter((x) => x !== null)
+    .map((x) => `<line x1="${xOf(x)}" x2="${xOf(x)}" y1="0" y2="${H}" class="limit ${req.on ? "" : "preview"}"/>`).join("");
+  const outside = h.values.filter((v) => !inside(v)).length;
+  const short = (x) => fmtValue({ ...part, digits: Math.min(part.digits ?? 2, 2) }, roundNice(x));
+  const note = !hasLimit ? "Set a minimum or maximum to see what it removes."
+    : `${outside.toLocaleString()} of ${h.values.length.toLocaleString()} counties are outside this range` + (req.on ? "." : " (preview: not required yet).");
+  return `<svg class="hist" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
+      aria-label="Distribution of ${part.label} across counties">${bars}${lines}</svg>
+    <div class="hist-axis"><span>${short(h.lo)} or less</span><span>${short(h.hi)} or more</span></div>
+    <div class="hist-note">${note}</div>`;
 }
 
 function partControls(crit, part, slot) {
   const box = document.createElement("div");
   box.className = "part";
+  box.dataset.crit = crit.id;
+  box.dataset.slot = slot;
   const render = () => {
     const req = part.require;
     const reqRow = part.mode === "bool"
@@ -393,6 +526,7 @@ function partControls(crit, part, slot) {
     const current = part.mode === "bool" ? String(part.good) : part.mode;
     box.innerHTML = `
       <div><b>${part.label}</b></div>
+      <div class="hist"></div>
       ${reqRow}
       <div class="row"><label>Scoring</label>
         <select class="mode">${modeOptions.map(([v, t]) => `<option value="${v}" ${v === current ? "selected" : ""}>${t}</option>`).join("")}</select>
@@ -404,7 +538,7 @@ function partControls(crit, part, slot) {
       ${part.mode === "band" ? curveEditor(part) : ""}`;
     box.querySelector(".req-on").addEventListener("change", (e) => { req.on = e.target.checked; schedule(); });
     for (const [cls, key] of [[".req-min", "min"], [".req-max", "max"]]) {
-      box.querySelector(cls)?.addEventListener("change", (e) => {
+      box.querySelector(cls)?.addEventListener("input", (e) => {
         const v = e.target.value.trim() === "" ? null : Number(e.target.value);
         if (v === null || Number.isFinite(v)) { req[key] = v; schedule(); }
       });
