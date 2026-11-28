@@ -1,28 +1,36 @@
-// Homestead Scout map and controls (M4).
+// Homestead Scout map and controls.
 //
 // Data flow: metrics.json (raw values + percentiles) -> HS.scoreCounty with the
-// user's settings (scoring.js) -> per-county total -> MapLibre feature state ->
-// fill color. County shapes come from counties.pmtiles (vector tiles); the
-// two are joined by geoid. Every control change re-runs that loop; with ~3,000 counties it
-// takes a few milliseconds, so the map recolors instantly.
+// user's settings (scoring.js) -> per-county results -> MapLibre feature state
+// -> fill color. County shapes come from counties.pmtiles (vector tiles); the
+// two are joined by geoid. Every control change re-runs that loop; with ~3,100
+// counties it takes a few milliseconds, so the map recolors instantly.
+//
+// Two map modes:
+//   total view  - your weighted total score (greens), with filters and must-haves
+//   single view - one criterion over the whole country: a measured value in a
+//                 themed color ramp, or that criterion's 0-100 score (red-green)
 
-const COLORS = ["#edf8e9", "#bae4b3", "#74c476", "#31a354", "#006d2c"]; // ColorBrewer Greens
+const TOTAL_COLORS = ["#edf8e9", "#bae4b3", "#74c476", "#31a354", "#006d2c"]; // ColorBrewer Greens
 const GRAY_FILTERED = "#ececec";
 const GRAY_NODATA = "#b5b5b5";
 const STORAGE_KEY = "homestead-scout-settings";
 
 let settings = loadSettings();
-let counties = {};        // geoid -> { raw, pct, ref } from metrics.json
+let counties = {};        // geoid -> { name, bbox, raw, pct, ref } from metrics.json
 let names = {};           // geoid -> "Sevier County, TN"
 let bboxes = {};          // geoid -> [[minLng, minLat], [maxLng, maxLat]]
+let results = {};         // geoid -> HS.scoreCounty result
+let selectedId = null;
+let view = null;          // null = total view; else { crit: id, part: metric | "score" }
+
 const SRC = { source: "counties", sourceLayer: "counties" }; // feature-state target in the tiles
 
 // Let MapLibre read "pmtiles://" URLs: one static file, fetched by byte ranges.
 const pmtilesProtocol = new pmtiles.Protocol();
 maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 const setState = (id, state) => map.setFeatureState({ ...SRC, id }, state);
-let results = {};         // geoid -> { subs, total, nScores, passes }
-let selectedId = null;
+const critById = (id) => settings.criteria.find((c) => c.id === id);
 
 // ---------- settings persistence (per browser; safe if storage is blocked) ----------
 
@@ -46,6 +54,7 @@ function fmtValue(part, v) {
   return part.unit ? `${n} ${part.unit}` : n;
 }
 const fmtScore = (s) => (s === null || s === undefined ? "no data" : Math.round(s));
+const fmtPct = (x) => (x >= 0.995 ? "100%" : x < 0.005 && x > 0 ? "<1%" : `${Math.round(x * 100)}%`);
 
 // ---------- map ----------
 
@@ -57,13 +66,11 @@ const map = new maplibregl.Map({
 });
 map.addControl(new maplibregl.NavigationControl(), "top-right");
 
-function fillExpression(breaks) {
-  const step = ["step", ["coalesce", ["feature-state", "total"], 0], COLORS[0]];
-  breaks.forEach((b, i) => step.push(b, COLORS[i + 1]));
-  return ["case",
-    ["boolean", ["feature-state", "filtered"], false], GRAY_FILTERED,
-    ["boolean", ["feature-state", "nodata"], false], GRAY_NODATA,
-    step];
+/** A MapLibre step expression on a feature-state number: colors[0] below breaks[0], etc. */
+function stepOn(prop, colors, breaks) {
+  const step = ["step", ["coalesce", ["feature-state", prop], 0], colors[0]];
+  breaks.forEach((b, i) => step.push(b, colors[i + 1]));
+  return step;
 }
 
 function quantileBreaks(values, classes) {
@@ -71,8 +78,16 @@ function quantileBreaks(values, classes) {
   const breaks = [];
   for (let i = 1; i < classes; i++) breaks.push(sorted[Math.floor((i / classes) * sorted.length)]);
   // MapLibre "step" needs strictly increasing stops.
-  for (let i = 1; i < breaks.length; i++) if (breaks[i] <= breaks[i - 1]) breaks[i] = breaks[i - 1] + 1e-6;
+  for (let i = 1; i < breaks.length; i++) if (breaks[i] <= breaks[i - 1]) breaks[i] = breaks[i - 1] + 1e-9;
   return breaks;
+}
+
+/** Breaks centered on 0 for a diverging ramp (population change): the middle class straddles 0. */
+function divergingBreaks(values) {
+  const mags = values.map(Math.abs).sort((a, b) => a - b);
+  const q = (p) => mags[Math.min(mags.length - 1, Math.floor(p * mags.length))];
+  const [m1, m2, m3] = [q(0.15), q(0.5), q(0.85)];
+  return [-m3, -m2, -m1, m1, m2, m3];
 }
 
 map.on("load", async () => {
@@ -83,7 +98,7 @@ map.on("load", async () => {
     bboxes[g] = [[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]];
   }
   document.getElementById("data-note").textContent =
-    `Loaded: ${Object.keys(counties).length} counties in ${metrics.states.join(", ")}. Data built ${metrics.generated}.`;
+    `Loaded: ${Object.keys(counties).length} counties. Data built ${metrics.generated}.`;
 
   const tilesUrl = new URL("data/counties.pmtiles", window.location.href).href;
   map.addSource("counties", { type: "vector", url: `pmtiles://${tilesUrl}`, promoteId: { counties: "geoid" } });
@@ -97,12 +112,12 @@ map.on("load", async () => {
         ["boolean", ["feature-state", "hover"], false], "#000", "#fff"],
       "line-width": ["case",
         ["boolean", ["feature-state", "selected"], false], 3,
-        ["boolean", ["feature-state", "hover"], false], 2, 0.5],
+        ["boolean", ["feature-state", "hover"], false], 2, 0.3],
     } }, firstLabel);
 
   const all = new maplibregl.LngLatBounds();
   Object.values(bboxes).forEach((b) => { all.extend(b[0]); all.extend(b[1]); });
-  map.fitBounds(all, { padding: 40, duration: 0 });
+  map.fitBounds(all, { padding: 30, duration: 0 });
 
   buildCriteriaUI();
   buildFiltersUI();
@@ -121,34 +136,111 @@ function schedule() {
 }
 
 function recompute() {
-  const shown = [];
-  for (const [geoid, county] of Object.entries(counties)) {
-    const r = HS.scoreCounty(settings, county);
-    results[geoid] = r;
-    setState(geoid, { total: r.total ?? 0, nodata: r.total === null, filtered: !r.passes });
-    if (r.passes && r.total !== null) shown.push(r.total);
-  }
-  const breaks = shown.length ? quantileBreaks(shown, COLORS.length) : [20, 40, 60, 80];
-  map.setPaintProperty("county-fill", "fill-color", fillExpression(breaks));
-  renderLegend(shown, breaks);
+  for (const [geoid, county] of Object.entries(counties)) results[geoid] = HS.scoreCounty(settings, county);
+  if (view) paintSingle(); else paintTotal();
   renderTopList();
   renderFilterCount();
-  updateSummaries();
+  updateCards();
   if (selectedId) renderDetails(selectedId);
 }
 
-function renderLegend(values, breaks) {
+/** Total view: weighted total in greens; counties ruled out are light gray. */
+function paintTotal() {
+  const shown = [];
+  for (const [geoid, r] of Object.entries(results)) {
+    setState(geoid, { total: r.total ?? 0, nodata: r.total === null, filtered: !r.passes });
+    if (r.passes && r.total !== null) shown.push(r.total);
+  }
+  const breaks = shown.length ? quantileBreaks(shown, TOTAL_COLORS.length) : [20, 40, 60, 80];
+  map.setPaintProperty("county-fill", "fill-color", ["case",
+    ["boolean", ["feature-state", "filtered"], false], GRAY_FILTERED,
+    ["boolean", ["feature-state", "nodata"], false], GRAY_NODATA,
+    stepOn("total", TOTAL_COLORS, breaks)]);
   const el = document.getElementById("legend");
-  if (!values.length) { el.innerHTML = "<div class='title'>No counties pass the filters</div>"; return; }
-  const edges = [Math.min(...values), ...breaks, Math.max(...values)];
-  el.innerHTML = `<div class="title">Your score (0-100), 5 equal groups</div>` +
-    COLORS.map((c, i) => `<div class="legend-row"><span class="legend-swatch" style="background:${c}"></span>` +
-      `${Math.round(edges[i])} to ${Math.round(edges[i + 1])}</div>`).join("") +
-    `<div class="legend-row"><span class="legend-swatch" style="background:${GRAY_FILTERED}"></span>Filtered out</div>` +
-    `<div class="legend-row"><span class="legend-swatch" style="background:${GRAY_NODATA}"></span>Not enough data</div>`;
+  if (!shown.length) { el.innerHTML = "<div class='title'>No counties pass your filters and must-haves</div>"; return; }
+  const edges = [Math.min(...shown), ...breaks, Math.max(...shown)];
+  el.innerHTML = `<div class="title">Your total score (0-100), 5 equal groups</div>` +
+    TOTAL_COLORS.map((c, i) => legendRow(c, `${Math.round(edges[i])} to ${Math.round(edges[i + 1])}`)).join("") +
+    legendRow(GRAY_FILTERED, "Ruled out by filters or must-haves") +
+    legendRow(GRAY_NODATA, "Not enough data");
 }
 
-// ---------- scoring controls ----------
+/** The number a single-criterion view shows for one county (or null). */
+function viewValue(geoid) {
+  if (view.part === "score") return results[geoid].subs[view.crit];
+  const v = counties[geoid].raw[view.part];
+  if (typeof v === "boolean") return v ? 1 : 0;
+  return v ?? null;
+}
+
+/** Single view: one criterion (a raw measurement or its score) over the whole map. */
+function paintSingle() {
+  const crit = critById(view.crit);
+  const part = crit.parts.find((p) => p.metric === view.part);
+  const values = [];
+  for (const geoid of Object.keys(results)) {
+    const v = viewValue(geoid);
+    setState(geoid, { v: v ?? 0, vnull: v === null });
+    if (v !== null) values.push(v);
+  }
+  let colors, breaks, labels;
+  if (view.part === "score") {
+    colors = HS.RAMPS.score;
+    breaks = [1, 2, 3, 4, 5, 6].map((i) => (100 * i) / 7);
+    labels = classLabels([0, ...breaks, 100], (x) => Math.round(x));
+  } else if (part.categorical) {
+    colors = ["#4daf4a", "#bdbdbd"]; // 0 = no income tax (green), 1 = has one (gray)
+    breaks = [0.5];
+    labels = ["No state income tax", "Has a state income tax"];
+  } else {
+    colors = [...HS.RAMPS[part.ramp]];
+    if (part.reverse) colors.reverse();
+    breaks = part.diverging ? divergingBreaks(values) : quantileBreaks(values, colors.length);
+    const edges = [Math.min(...values), ...breaks, Math.max(...values)];
+    // Round inner edges for readability; keep the true minimum and maximum.
+    const shown = edges.map((x, i) => (i === 0 || i === edges.length - 1 ? x : roundNice(x)));
+    labels = classLabels(shown, (x) => fmtValue(part, x));
+  }
+  map.setPaintProperty("county-fill", "fill-color", ["case",
+    ["boolean", ["feature-state", "vnull"], false], GRAY_NODATA,
+    stepOn("v", colors, breaks)]);
+
+  const partButtons = [...crit.parts.map((p) => [p.metric, p.label]), ["score", "Score: bad to good"]]
+    .map(([id, label]) => `<button class="small ${view.part === id ? "on" : ""}" data-part="${id}">${label}</button>`).join("");
+  const title = view.part === "score"
+    ? `${crit.label}: your 0-100 score (red = bad, green = good)`
+    : `${crit.label}: ${part.label}`;
+  const note = view.part === "score" ? "Uses your scoring settings for this criterion."
+    : part.categorical ? "" : part.diverging ? "Blue = shrinking, red = growing." : "7 groups with about equal numbers of counties.";
+  const el = document.getElementById("legend");
+  el.innerHTML = `<div class="title">${title}</div>
+    <div class="part-switch">${partButtons}</div>
+    ${colors.map((c, i) => legendRow(c, labels[i])).join("")}
+    ${legendRow(GRAY_NODATA, "No data")}
+    <div class="hint">${note} Filters are not applied in this view.</div>
+    <button class="small" id="back-total">Back to total score</button>`;
+  el.querySelectorAll("[data-part]").forEach((b) => b.addEventListener("click", () => { view.part = b.dataset.part; recompute(); }));
+  el.querySelector("#back-total").addEventListener("click", () => setView(null));
+}
+
+/** Round a class edge to 2 significant digits so the legend reads cleanly. */
+function roundNice(x) {
+  if (x === 0 || !Number.isFinite(x)) return x;
+  const mag = 10 ** (Math.floor(Math.log10(Math.abs(x))) - 1);
+  return Math.round(x / mag) * mag;
+}
+function classLabels(edges, fmt) {
+  return edges.slice(0, -1).map((e, i) => `${fmt(e)} to ${fmt(edges[i + 1])}`);
+}
+const legendRow = (color, text) =>
+  `<div class="legend-row"><span class="legend-swatch" style="background:${color}"></span>${text}</div>`;
+
+function setView(next) {
+  view = next;
+  recompute();
+}
+
+// ---------- criterion cards ----------
 
 function buildCriteriaUI() {
   const root = document.getElementById("criteria");
@@ -158,26 +250,58 @@ function buildCriteriaUI() {
 
 function criterionCard(crit) {
   const card = document.createElement("div");
-  card.className = "crit" + (crit.weight === 0 ? " off" : "");
+  card.className = "crit";
   card.dataset.id = crit.id;
   card.innerHTML = `
     <div class="crit-head">
+      <input type="checkbox" class="enabled" ${crit.enabled ? "checked" : ""}
+        title="Uncheck if this doesn't matter to you" aria-label="${crit.label} on/off">
       <span class="name">${crit.label}</span>
-      <input type="range" min="0" max="5" step="1" value="${crit.weight}" aria-label="${crit.label} weight">
-      <span class="w">${crit.weight}</span>
+      <button class="view-btn" title="Show only ${crit.label} on the map" aria-label="Map ${crit.label}">Map</button>
+    </div>
+    <div class="crit-weight">
+      <span class="lbl">Importance</span>
+      <input type="range" class="importance" min="1" max="10" step="1" value="${crit.importance}" aria-label="${crit.label} importance">
+      <span class="w"></span>
+      <span class="share" title="Share of your total score"></span>
     </div>
     <div class="summary"></div>
-    <details><summary>How it's scored</summary><div class="help">${crit.help}</div><div class="parts"></div></details>`;
-  const slider = card.querySelector("input[type=range]");
-  slider.addEventListener("input", () => {
-    crit.weight = Number(slider.value);
-    card.querySelector(".w").textContent = crit.weight;
-    card.classList.toggle("off", crit.weight === 0);
-    schedule();
+    <details><summary>How it's scored</summary>
+      <div class="help">${crit.help}</div>
+      <div class="must row"><label><input type="checkbox" class="must-on" ${crit.must.on ? "checked" : ""}>
+        Must-have: score at least</label>
+        <input type="number" class="must-min" min="0" max="100" step="5" value="${crit.must.min}"></div>
+      <div class="parts"></div>
+    </details>`;
+  card.querySelector(".enabled").addEventListener("change", (e) => { crit.enabled = e.target.checked; schedule(); });
+  card.querySelector(".importance").addEventListener("input", (e) => { crit.importance = Number(e.target.value); schedule(); });
+  card.querySelector(".view-btn").addEventListener("click", () => {
+    setView(view && view.crit === crit.id ? null : { crit: crit.id, part: crit.parts[0].metric });
+  });
+  card.querySelector(".must-on").addEventListener("change", (e) => { crit.must.on = e.target.checked; schedule(); });
+  card.querySelector(".must-min").addEventListener("change", (e) => {
+    const v = Number(e.target.value);
+    if (Number.isFinite(v)) { crit.must.min = Math.max(0, Math.min(100, v)); schedule(); }
   });
   const parts = card.querySelector(".parts");
   crit.parts.forEach((part) => parts.appendChild(partControls(crit, part)));
   return card;
+}
+
+/** Refresh what depends on settings: shares, summaries, on/off look, active map button. */
+function updateCards() {
+  const shares = HS.shares(settings);
+  for (const crit of settings.criteria) {
+    const card = document.querySelector(`.crit[data-id="${crit.id}"]`);
+    if (!card) continue;
+    card.classList.toggle("off", !crit.enabled);
+    card.querySelector(".view-btn").classList.toggle("on", !!view && view.crit === crit.id);
+    card.querySelector(".w").textContent = crit.importance;
+    card.querySelector(".share").textContent = crit.enabled ? `${fmtPct(shares[crit.id])} of total` : "off";
+    const must = crit.must.on && crit.enabled ? ` Must score ${crit.must.min}+.` : "";
+    card.querySelector(".summary").textContent =
+      crit.parts.map((p) => (crit.parts.length > 1 ? `${p.label}: ` : "") + HS.describePart(p)).join("; ") + "." + must;
+  }
 }
 
 function partControls(crit, part) {
@@ -245,15 +369,9 @@ function curveEditor(part) {
     <span class="hint">Straight lines between points; flat beyond the ends.</span></div>`;
 }
 
-function updateSummaries() {
-  for (const crit of settings.criteria) {
-    const card = document.querySelector(`.crit[data-id="${crit.id}"] .summary`);
-    if (card) card.textContent = crit.parts.map((p) => (crit.parts.length > 1 ? `${p.label}: ` : "") + HS.describePart(p)).join("; ");
-  }
-}
-
 document.getElementById("reset").addEventListener("click", () => {
   settings = HS.defaultSettings();
+  view = null;
   buildCriteriaUI();
   buildFiltersUI();
   schedule();
@@ -281,7 +399,9 @@ function buildFiltersUI() {
 function renderFilterCount() {
   const total = Object.keys(results).length;
   const passing = Object.values(results).filter((r) => r.passes).length;
-  document.getElementById("filter-count").textContent = `${passing} of ${total} counties pass the active filters.`;
+  const musts = settings.criteria.filter((c) => c.enabled && c.must.on).length;
+  document.getElementById("filter-count").textContent =
+    `${passing} of ${total} counties pass your filters` + (musts ? ` and ${musts} must-have(s).` : ".");
 }
 
 // ---------- top 20 ----------
@@ -292,7 +412,9 @@ function renderTopList() {
     .sort((a, b) => b[1].total - a[1].total)
     .slice(0, 20);
   const list = document.getElementById("top-list");
-  list.innerHTML = top.map(([g, r]) => `<li data-geoid="${g}">${names[g]}<span class="score">${Math.round(r.total)}</span></li>`).join("");
+  list.innerHTML = top.length
+    ? top.map(([g, r]) => `<li data-geoid="${g}">${names[g]}<span class="score">${Math.round(r.total)}</span></li>`).join("")
+    : "<p class='hint'>No counties pass your filters and must-haves.</p>";
   list.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
     const g = li.dataset.geoid;
     map.fitBounds(bboxes[g], { padding: 120, maxZoom: 7.5 });
@@ -313,24 +435,29 @@ function renderDetails(geoid) {
   const el = document.getElementById("details");
   if (!geoid) { el.hidden = true; return; }
   const county = counties[geoid], r = results[geoid];
-  const weightSum = settings.criteria.reduce((a, c) => a + (r.subs[c.id] !== null ? c.weight : 0), 0);
+  const weightSum = settings.criteria.reduce((a, c) => a + (r.subs[c.id] !== null ? HS.effectiveWeight(c) : 0), 0);
   const rows = settings.criteria.map((c) => {
     const s = r.subs[c.id];
-    const points = s === null || weightSum === 0 || r.total === null ? null : (c.weight * s) / weightSum;
+    const points = !c.enabled || s === null || weightSum === 0 || r.total === null
+      ? null : (HS.effectiveWeight(c) * s) / weightSum;
     const raws = c.parts.map((p) => `<div class="raw">${p.label}: <b>${fmtValue(p, county.raw[p.metric])}</b></div>`).join("") +
       (c.extra || []).map((x) => `<div class="raw">${x.label}: <b>${county.raw[x.field] ?? "no data"}</b></div>`).join("");
-    return `<div class="drow">
-      <div class="top"><span class="cname">${c.label}</span>
-        <span class="nums">score ${fmtScore(s)} · weight ${c.weight} · ${points === null ? "-" : points.toFixed(1) + " pts"}</span></div>
+    const failed = r.mustFail.includes(c.id) ? ` <span class="filtered">below must-have ${c.must.min}</span>` : "";
+    return `<div class="drow ${c.enabled ? "" : "off"}">
+      <div class="top"><span class="cname">${c.label}${failed}</span>
+        <span class="nums">score ${fmtScore(s)} · ${c.enabled
+          ? `importance ${c.importance} · ${points === null ? "-" : points.toFixed(1) + " pts"}` : "off"}</span></div>
       <div class="bar"><span style="width:${s === null ? 0 : Math.max(0, Math.min(100, s))}%"></span></div>
       ${raws}</div>`;
   }).join("");
   el.innerHTML = `<button class="close" aria-label="Close">×</button>
     <h2>${names[geoid]}</h2>
-    <div class="total">Total: <b>${r.total === null ? `not enough data (${r.nScores} of 12)` : Math.round(r.total) + " / 100"}</b></div>
-    ${r.passes ? "" : `<div class="filtered">Filtered out by your current filters.</div>`}
+    <div class="total">Total: <b>${r.total === null
+      ? `not enough data (${r.nScores} of ${r.needed} needed)` : Math.round(r.total) + " / 100"}</b></div>
+    ${r.passes ? "" : `<div class="filtered">Ruled out by your ${r.mustFail.length ? "must-haves" : "filters"}.</div>`}
     ${rows}
-    <p class="hint">Bar = 0-100 sub-score. Points = its share of the total. Percentile scores are relative to the counties loaded.</p>`;
+    <p class="hint">Bar = 0-100 score for that criterion. Points = its share of the total.
+    Percentile scores are relative to all loaded counties.</p>`;
   el.querySelector(".close").addEventListener("click", () => select(null));
   el.hidden = false;
 }
@@ -347,9 +474,7 @@ function setUpMapInteraction() {
       hoveredId = id;
       setState(id, { hover: true });
     }
-    const r = results[id];
-    const status = !r ? "" : !r.passes ? "filtered out" : r.total === null ? "not enough data" : `score ${Math.round(r.total)}`;
-    tooltip.innerHTML = `<div class="name">${names[id]}</div><div>${status}</div>`;
+    tooltip.innerHTML = `<div class="name">${names[id]}</div><div>${tooltipText(id)}</div>`;
     const rect = map.getContainer().getBoundingClientRect();
     tooltip.style.left = `${rect.left + e.point.x + 14}px`;
     tooltip.style.top = `${rect.top + e.point.y + 14}px`;
@@ -363,6 +488,19 @@ function setUpMapInteraction() {
     map.getCanvas().style.cursor = "";
   });
   map.on("click", "county-fill", (e) => select(e.features[0].id));
+}
+
+function tooltipText(id) {
+  const r = results[id];
+  if (!r) return "";
+  if (view) {
+    const crit = critById(view.crit);
+    if (view.part === "score") return `${crit.label} score: ${fmtScore(r.subs[view.crit])}`;
+    const part = crit.parts.find((p) => p.metric === view.part);
+    return `${part.label}: ${fmtValue(part, counties[id].raw[view.part])}`;
+  }
+  if (!r.passes) return "ruled out";
+  return r.total === null ? "not enough data" : `score ${Math.round(r.total)}`;
 }
 
 // ---------- tabs ----------
