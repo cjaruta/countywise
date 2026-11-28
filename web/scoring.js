@@ -1,34 +1,30 @@
-// Homestead Scout scoring engine (runs in the browser).
+// Homestead Scout scoring engine (runs in the browser). Model: SPEC "Scoring model".
 //
 // Inputs per county (from web/data/metrics.json):
 //   raw: the measured values (inches of rain, miles to town, ...)
 //   pct: percentile rank of each raw value, 0-100, LOW to HIGH, among loaded counties
-// Settings (the user's, starting from SPEC defaults below) say how to turn
-// those into 0-100 sub-scores, how much each criterion counts, and which
-// counties to filter out. sql/scores.sql computes the same defaults in the
-// pipeline; a browser test checks the two agree.
 //
-// Part modes:
+// Each criterion has one or more parts (measurements). The user decides, per criterion:
+//   Prefer:  weight 1-10 (0 = not preferred). The match score is the weighted
+//            average of preferred criteria's 0-100 sub-scores. Weights are linear,
+//            so each criterion's share of the total is simply weight / sum of weights.
+//   Require: per part, a hard limit in REAL units (min and/or max; for yes/no
+//            parts, "must be the good answer"). Counties outside it are ruled out.
+//   Neither: the criterion is ignored.
+//
+// Part scoring modes (how a measurement becomes a 0-100 sub-score):
 //   "higher": score = percentile                 (more is better)
 //   "lower":  score = 100 - percentile           (less is better)
 //   "band":   score from a curve of [value, score] points, straight lines in
 //             between, flat beyond the ends      (an ideal range)
 //   "bool":   score = 100 if value === good, else 0
 // A criterion's sub-score is the mix-weighted average of its parts that have data.
-//
-// Combining criteria:
-//   importance 1-10, and each step DOUBLES the pull: effective weight = 2^(importance-1).
-//   So 10 is extreme (one criterion at 10 vs eleven at 5 drives ~74% of the total),
-//   while 1 barely matters. A criterion switched off has weight 0 and is ignored
-//   entirely. "Must-have" drops counties whose sub-score is below a minimum.
-// Total = effective-weighted average of the switched-on sub-scores that exist,
-// if the county has data for at least 2/3 of the switched-on criteria.
+// sql/scores.sql computes the same default sub-scores in the pipeline.
 
 const HS = {};
 
-HS.MIN_SHARE = 2 / 3;      // share of switched-on criteria a county needs data for
-HS.MUST_DEFAULT = 60;      // default "must score at least" bar
-HS.effectiveWeight = (crit) => (crit.enabled ? 2 ** (crit.importance - 1) : 0);
+HS.SETTINGS_VERSION = 3;
+HS.MIN_SHARE = 2 / 3;      // share of preferred criteria a county needs data for
 
 // Color ramps (light = low value, dark = high), 7 classes, mostly ColorBrewer.
 HS.RAMPS = {
@@ -52,133 +48,161 @@ HS.RAMPS = {
   money:    ["#f7fcf0", "#e0f3db", "#ccebc5", "#a8ddb5", "#7bccc4", "#43a2ca", "#0868ac"],
 };
 
+// Themes group criteria in the panel (SPEC table). Order = display order.
+HS.THEMES = [
+  { id: "climate", label: "Climate" },
+  { id: "land", label: "Land" },
+  { id: "cost", label: "Cost and taxes" },
+  { id: "rural", label: "Rural life" },
+  { id: "access", label: "Access" },
+  { id: "safety", label: "Safety" },
+  { id: "environment", label: "Environment" },
+  { id: "people", label: "People", note: "off by default: personal preferences" },
+];
+
+const DRIVE_SIZES = { drive_min_50k: "50k+", drive_min_100k: "100k+", drive_min_250k: "250k+" };
+
+// Default weights are linear (1-10). Every part gets require: { on: false, min: null, max: null }
+// in HS.defaultSettings(); a few parts list default requirement values so that
+// switching "Require" on starts from a sensible limit (the old filters' values).
 HS.DEFAULT_CRITERIA = [
-  { id: "solar", label: "Solar", importance: 6, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "solar", label: "Solar", theme: "climate", weight: 6,
     help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power.",
     parts: [
       { metric: "ghi_winter", ramp: "sun", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 2 },
       { metric: "ghi_annual", ramp: "sun", label: "Annual sun", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 1 },
     ] },
-  { id: "growing", label: "Growing season", importance: 5, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "growing", label: "Growing season", theme: "climate", weight: 5,
     help: "Median days between the last spring and first fall freeze (32°F), 1991-2020.",
     parts: [
-      { metric: "frost_free_days", ramp: "fertile", label: "Frost-free days", unit: "days", digits: 0, mode: "higher", mix: 1 },
+      { metric: "frost_free_days", ramp: "fertile", label: "Frost-free days", unit: "days", digits: 0, mode: "higher", mix: 1,
+        reqDefault: { min: 150 } },
     ] },
-  { id: "rain", label: "Rainfall", importance: 5, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "rain", label: "Rainfall", theme: "climate", weight: 5,
     help: "Average annual precipitation. Too dry means irrigation; too wet means mud and disease.",
     parts: [
       { metric: "precip_in", ramp: "water", label: "Annual precipitation", unit: "in", digits: 1, mode: "band", mix: 1,
-        curve: [[10, 0], [20, 60], [30, 100], [55, 100], [80, 50], [110, 0]] },
+        curve: [[10, 0], [20, 60], [30, 100], [55, 100], [80, 50], [110, 0]], reqDefault: { min: 25, max: 60 } },
     ] },
-  { id: "soil", label: "Soil", importance: 5, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "drought", label: "Low drought", theme: "climate", weight: 4,
+    help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
+    parts: [{ metric: "drought_pct", label: "Area in severe drought (avg 2001-2025)", unit: "%", digits: 1, mode: "lower", mix: 1, ramp: "dry",
+      reqDefault: { max: 10 } }] },
+  { id: "soil", label: "Soil", theme: "land", weight: 5,
     help: "Share of land suited to cultivation (capability class I-III) and rated prime farmland.",
     parts: [
-      { metric: "pct_lcc_1_3", ramp: "earth", label: "Capability class I-III", unit: "% of land", digits: 0, mode: "higher", mix: 1 },
+      { metric: "pct_lcc_1_3", ramp: "earth", label: "Capability class I-III", unit: "% of land", digits: 0, mode: "higher", mix: 1,
+        reqDefault: { min: 30 } },
       { metric: "pct_prime", ramp: "earth", label: "Prime farmland", unit: "% of land", digits: 0, mode: "higher", mix: 1 },
     ] },
-  { id: "terrain", label: "Terrain", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "terrain", label: "Terrain", theme: "land", weight: 3,
     help: "Gentle land you can work, and some hills for character and drainage.",
     parts: [
-      { metric: "pct_gentle_slope", ramp: "gentle", label: "Land under 15% slope", unit: "%", digits: 0, mode: "higher", mix: 1 },
+      { metric: "pct_gentle_slope", ramp: "gentle", label: "Land under 15% slope", unit: "%", digits: 0, mode: "higher", mix: 1,
+        reqDefault: { min: 50 } },
       { metric: "relief_m", ramp: "mountain", label: "Relief (P10-P90 elevation)", unit: "m", digits: 0, mode: "band", mix: 1,
         curve: [[0, 50], [60, 100], [400, 100], [800, 50], [1500, 0]] },
     ] },
-  { id: "rural", label: "Rural and private", importance: 5, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "Fewer people per square mile, and a more rural county type.",
-    parts: [
-      { metric: "density_per_sqmi", ramp: "people", label: "Population density", unit: "people/sq mi", digits: 0, mode: "lower", mix: 1 },
-      { metric: "rucc_2023", ramp: "people", reverse: true, label: "Rural-urban code (1 metro, 9 rural)", unit: "", digits: 0, mode: "higher", mix: 1 },
-    ] },
-  { id: "remote", label: "Not too remote", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "How far a typical spot in the county is from a town of 10,000+ (straight line).",
-    parts: [
-      { metric: "miles_to_town", ramp: "distance", label: "Typical miles to a 10k+ town", unit: "mi", digits: 1, mode: "band", mix: 1,
-        curve: [[0, 30], [8, 100], [30, 100], [60, 50], [100, 0]] },
-    ],
-    extra: [{ field: "nearest_town", label: "Nearest town" }] },
-  { id: "migration", label: "Low in-migration", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "Population change since 2020. Fast growth usually means rising prices and crowding.",
-    parts: [
-      { metric: "pop_change_pct", ramp: "change", diverging: true, label: "Population change 2020-2025", unit: "%", digits: 1, mode: "lower", mix: 1 },
-    ] },
-  { id: "cost", label: "Low cost", importance: 5, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "cost", label: "Low cost", theme: "cost", weight: 5,
     help: "Median home value and farmland value per acre.",
     parts: [
-      { metric: "home_value", ramp: "price", label: "Median home value", unit: "$", digits: 0, mode: "lower", mix: 1 },
-      { metric: "farmland_value_acre", ramp: "price", label: "Farmland value", unit: "$/acre", digits: 0, mode: "lower", mix: 1 },
+      { metric: "home_value", ramp: "price", label: "Median home value", unit: "$", digits: 0, mode: "lower", mix: 1,
+        reqDefault: { max: 300000 } },
+      { metric: "farmland_value_acre", ramp: "price", label: "Farmland value", unit: "$/acre", digits: 0, mode: "lower", mix: 1,
+        reqDefault: { max: 5000 } },
     ] },
-  { id: "hazard", label: "Natural hazards", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "Expected share of building value lost to natural hazards per year (FEMA).",
-    parts: [
-      { metric: "loss_rate_pct", ramp: "danger", label: "Yearly building loss rate", unit: "% of value", digits: 3, mode: "lower", mix: 1 },
-    ] },
-  { id: "community", label: "Homesteading community", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "Small farms (1-179 acres) per 1,000 residents.",
-    parts: [
-      { metric: "small_farms_per_1k", ramp: "farms", label: "Small farms", unit: "per 1,000 people", digits: 1, mode: "higher", mix: 1 },
-    ] },
-  { id: "tax", label: "No state income tax", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "property_tax", label: "Low property tax", theme: "cost", weight: 4,
+    help: "Median real-estate tax paid divided by median home value (ACS 2020-2024): an effective yearly tax rate.",
+    parts: [{ metric: "property_tax_pct", label: "Effective property tax", unit: "% of value/yr", digits: 2, mode: "lower", mix: 1, ramp: "price",
+      reqDefault: { max: 1 } }] },
+  { id: "tax", label: "No state income tax", theme: "cost", weight: 3,
     help: "Whether the state has a broad personal income tax.",
     parts: [
       { metric: "has_income_tax", label: "State income tax", unit: "", mode: "bool", good: false, mix: 1, categorical: true },
     ] },
-];
-
-// ---- Added in M4c (2026-11-27). Defaults mirror sql/scores.sql. ----
-const DRIVE_SIZES = { drive_min_50k: "50k+", drive_min_100k: "100k+", drive_min_250k: "250k+" };
-const NEW_CRITERIA = [
-  { id: "near_city", label: "Near a city", importance: 5, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "rural", label: "Rural and private", theme: "rural", weight: 5,
+    help: "Fewer people per square mile, and a more rural county type.",
+    parts: [
+      { metric: "density_per_sqmi", ramp: "people", label: "Population density", unit: "people/sq mi", digits: 0, mode: "lower", mix: 1,
+        reqDefault: { max: 50 } },
+      { metric: "rucc_2023", ramp: "people", reverse: true, label: "Rural-urban code (1 metro, 9 rural)", unit: "", digits: 0, mode: "higher", mix: 1,
+        reqDefault: { min: 4 } },
+    ] },
+  { id: "remote", label: "Not too remote", theme: "rural", weight: 3,
+    help: "How far a typical spot in the county is from a town of 10,000+ (straight line).",
+    parts: [
+      { metric: "miles_to_town", ramp: "distance", label: "Typical miles to a 10k+ town", unit: "mi", digits: 1, mode: "band", mix: 1,
+        curve: [[0, 30], [8, 100], [30, 100], [60, 50], [100, 0]], reqDefault: { max: 40 } },
+    ],
+    extra: [{ field: "nearest_town", label: "Nearest town" }] },
+  { id: "migration", label: "Low in-migration", theme: "rural", weight: 3,
+    help: "Population change since 2020. Fast growth usually means rising prices and crowding.",
+    parts: [
+      { metric: "pop_change_pct", ramp: "change", diverging: true, label: "Population change 2020-2025", unit: "%", digits: 1, mode: "lower", mix: 1,
+        reqDefault: { max: 5 } },
+    ] },
+  { id: "community", label: "Homesteading community", theme: "rural", weight: 3,
+    help: "Small farms (1-179 acres) per 1,000 residents.",
+    parts: [
+      { metric: "small_farms_per_1k", ramp: "farms", label: "Small farms", unit: "per 1,000 people", digits: 1, mode: "higher", mix: 1,
+        reqDefault: { min: 10 } },
+    ] },
+  { id: "near_city", label: "Near a city", theme: "access", weight: 5,
     help: "Typical drive time (OpenStreetMap roads, no live traffic) from where the county's people live to the nearest city of the size you pick.",
     parts: [
       { metric: "drive_min_100k", label: "Drive to a city", unit: "min", digits: 0, mode: "band", mix: 1, ramp: "distance",
-        sizeOptions: DRIVE_SIZES, curve: [[0, 20], [15, 100], [60, 100], [120, 40], [180, 0]] },
+        sizeOptions: DRIVE_SIZES, curve: [[0, 20], [15, 100], [60, 100], [120, 40], [180, 0]], reqDefault: { max: 60 } },
     ],
     extra: [{ field: "city_50k", label: "Nearest 50k+" }, { field: "city_100k", label: "Nearest 100k+" }, { field: "city_250k", label: "Nearest 250k+" }] },
-  { id: "internet", label: "Internet access", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+  { id: "internet", label: "Internet access", theme: "access", weight: 4,
     help: "Share of households with a broadband subscription (County Health Rankings 2025, from ACS).",
-    parts: [{ metric: "pct_broadband", label: "Households with broadband", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net" }] },
-  { id: "healthcare", label: "Healthcare access", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    parts: [{ metric: "pct_broadband", label: "Households with broadband", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net",
+      reqDefault: { min: 80 } }] },
+  { id: "healthcare", label: "Healthcare access", theme: "access", weight: 4,
     help: "Primary care physicians per 100,000 residents (County Health Rankings 2025).",
-    parts: [{ metric: "primary_care_per_100k", label: "Primary care doctors", unit: "per 100k", digits: 0, mode: "higher", mix: 1, ramp: "health" }] },
-  { id: "property_tax", label: "Low property tax", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "Median real-estate tax paid divided by median home value (ACS 2020-2024): an effective yearly tax rate.",
-    parts: [{ metric: "property_tax_pct", label: "Effective property tax", unit: "% of value/yr", digits: 2, mode: "lower", mix: 1, ramp: "price" }] },
-  { id: "air", label: "Clean air", importance: 3, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    parts: [{ metric: "primary_care_per_100k", label: "Primary care doctors", unit: "per 100k", digits: 0, mode: "higher", mix: 1, ramp: "health",
+      reqDefault: { min: 40 } }] },
+  { id: "crime", label: "Low crime", theme: "safety", weight: 5,
+    help: "Crimes reported to city and county police in 2025 per 100,000 people they serve (FBI Return A). Violent crime counts double. No data where reporting agencies cover under half the county.",
+    parts: [
+      { metric: "violent_per_100k", label: "Violent crime", unit: "per 100k", digits: 0, mode: "lower", mix: 2, ramp: "danger",
+        reqDefault: { max: 300 } },
+      { metric: "property_per_100k", label: "Property crime", unit: "per 100k", digits: 0, mode: "lower", mix: 1, ramp: "danger",
+        reqDefault: { max: 1500 } },
+    ],
+    extra: [{ field: "crime_coverage_pct", label: "Population covered by reporting agencies (%)" }] },
+  { id: "hazard", label: "Natural hazards", theme: "safety", weight: 4,
+    help: "Expected share of building value lost to natural hazards per year (FEMA).",
+    parts: [
+      { metric: "loss_rate_pct", ramp: "danger", label: "Yearly building loss rate", unit: "% of value", digits: 3, mode: "lower", mix: 1,
+        reqDefault: { max: 0.15 } },
+    ] },
+  { id: "air", label: "Clean air", theme: "environment", weight: 3,
     help: "Average fine particulate pollution, PM2.5 (County Health Rankings 2025).",
-    parts: [{ metric: "pm25", label: "PM2.5", unit: "µg/m³", digits: 1, mode: "lower", mix: 1, ramp: "haze" }] },
-  { id: "water", label: "Safe drinking water", importance: 3, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
+    parts: [{ metric: "pm25", label: "PM2.5", unit: "µg/m³", digits: 1, mode: "lower", mix: 1, ramp: "haze",
+      reqDefault: { max: 9 } }] },
+  { id: "water", label: "Safe drinking water", theme: "environment", weight: 3,
     help: "Whether any community water system in the county had a health-based violation (County Health Rankings 2025).",
     parts: [{ metric: "water_violation", label: "Water violation", unit: "", mode: "bool", good: false, mix: 1, categorical: true,
       categories: ["No violation", "Health-based violation"] }] },
-  { id: "drought", label: "Low drought", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
-    parts: [{ metric: "drought_pct", label: "Area in severe drought (avg 2001-2025)", unit: "%", digits: 1, mode: "lower", mix: 1, ramp: "dry" }] },
-  { id: "crime", label: "Low crime", importance: 4, enabled: true, must: { on: false, min: HS.MUST_DEFAULT },
-    help: "Crimes reported to city and county police in 2025 per 100,000 people they serve (FBI Return A). Violent crime counts double. No data where reporting agencies cover under half the county.",
-    parts: [
-      { metric: "violent_per_100k", label: "Violent crime", unit: "per 100k", digits: 0, mode: "lower", mix: 2, ramp: "danger" },
-      { metric: "property_per_100k", label: "Property crime", unit: "per 100k", digits: 0, mode: "lower", mix: 1, ramp: "danger" },
-    ],
-    extra: [{ field: "crime_coverage_pct", label: "Population covered by reporting agencies (%)" }] },
-  // Demographics: personal preferences, so switched off by default. Pick a direction or ideal range.
-  { id: "age", label: "Median age", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+  // People: personal preferences, so weight 0 (ignored) by default.
+  { id: "age", label: "Median age", theme: "people", weight: 0,
     help: "Median age of residents (ACS 2020-2024). Default: ideal 35-50; change it to suit you.",
     parts: [{ metric: "median_age", label: "Median age", unit: "years", digits: 1, mode: "band", mix: 1, ramp: "people",
       curve: [[25, 40], [35, 100], [50, 100], [60, 40]] }] },
-  { id: "income", label: "Household income", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+  { id: "income", label: "Household income", theme: "people", weight: 0,
     help: "Median household income (ACS 2020-2024).",
     parts: [{ metric: "median_income", label: "Median household income", unit: "$", digits: 0, mode: "higher", mix: 1, ramp: "money" }] },
-  { id: "education", label: "Education", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+  { id: "education", label: "Education", theme: "people", weight: 0,
     help: "Adults 25+ with a bachelor's degree or higher (ACS 2020-2024).",
     parts: [{ metric: "pct_bachelors", label: "Bachelor's or higher", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net" }] },
-  { id: "children", label: "Families with children", importance: 3, enabled: false, must: { on: false, min: HS.MUST_DEFAULT }, group: "demographics",
+  { id: "children", label: "Families with children", theme: "people", weight: 0,
     help: "Households with anyone under 18 (ACS 2020-2024).",
     parts: [{ metric: "pct_with_children", label: "Households with children", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "health" }] },
 ];
-HS.DEFAULT_CRITERIA.push(...NEW_CRITERIA);
 
 // Information layers: shown in county details and as Map views, never scored or
-// used to eliminate counties (fair-housing "steering" concern).
+// used to rule out counties (fair-housing "steering" concern).
 HS.INFO_LAYERS = [
   { id: "race", label: "Race and ethnicity (ACS 2020-2024)", parts: [
     { metric: "pct_white", label: "White, non-Hispanic", unit: "%", digits: 0, ramp: "people" },
@@ -189,42 +213,21 @@ HS.INFO_LAYERS = [
   ] },
 ];
 
-HS.DEFAULT_FILTERS = [
-  { id: "noTax", label: "No state income tax only", metric: "has_income_tax", op: "is", value: false, enabled: false },
-  { id: "minFrost", label: "Frost-free days at least", metric: "frost_free_days", op: "min", value: 150, unit: "days", enabled: false },
-  { id: "maxDensity", label: "Density at most", metric: "density_per_sqmi", op: "max", value: 50, unit: "people/sq mi", enabled: false },
-  { id: "maxLoss", label: "Hazard loss rate at most", metric: "loss_rate_pct", op: "max", value: 0.15, unit: "%/yr", enabled: false },
-  { id: "maxHome", label: "Median home value at most", metric: "home_value", op: "max", value: 300000, unit: "$", enabled: false },
-  { id: "cityWithin", label: "Drive to a city at most", metric: "drive_min_100k", op: "max", value: 60, unit: "min",
-    sizeOptions: DRIVE_SIZES, choices: [20, 30, 45, 60, 90, 120, 180], enabled: false },
-  { id: "cityAway", label: "Drive to a city at least", metric: "drive_min_100k", op: "min", value: 30, unit: "min",
-    sizeOptions: DRIVE_SIZES, choices: [10, 20, 30, 45, 60, 90, 120], enabled: false },
-];
-
 /** Deep copy of plain data (settings are plain objects and arrays). */
 HS.clone = (x) => JSON.parse(JSON.stringify(x));
 
-// Scoring modes (all use the same sub-scores):
-//   rank      - weighted total; every county stays on the map (the original system)
-//   eliminate - importance sets a cutoff each county must clear: 1 = none,
-//               +10 per step, 10 = must score 90+. Survivors are just "in".
-//   hybrid    - eliminate first, then rank the survivors by weighted total
-// A county with NO data for a criterion is not eliminated by it (nothing to judge).
-// Yes/no criteria (income tax) score only 0 or 100, so ANY cutoff would remove
-// every "no" county; they only cut at importance 8+ ("deal-breaker").
-HS.MODES = ["rank", "eliminate", "hybrid"];
-HS.BOOL_CUT_AT = 8;
-HS.isYesNo = (crit) => crit.parts.every((p) => p.mode === "bool");
-HS.cutoff = (crit) => {
-  if (!crit.enabled) return 0;
-  if (HS.isYesNo(crit)) return crit.importance >= HS.BOOL_CUT_AT ? 50 : 0;
-  return 10 * (crit.importance - 1);
+/** Fresh default settings: every criterion preferred at its default weight, nothing required. */
+HS.defaultSettings = () => {
+  const criteria = HS.clone(HS.DEFAULT_CRITERIA);
+  for (const crit of criteria) {
+    for (const part of crit.parts) {
+      const d = part.reqDefault || {};
+      part.require = { on: false, min: d.min ?? null, max: d.max ?? null };
+      delete part.reqDefault;
+    }
+  }
+  return { version: HS.SETTINGS_VERSION, colorScale: "relative", topN: 0, missing: "keep", criteria };
 };
-
-HS.defaultSettings = () => ({
-  version: 2, mode: "rank", colorScale: "relative", topN: 0,
-  criteria: HS.clone(HS.DEFAULT_CRITERIA), filters: HS.clone(HS.DEFAULT_FILTERS),
-});
 
 /** Straight-line interpolation through [x, y] points; flat beyond the ends. Same as SQL piecewise(). */
 HS.piecewise = (x, curve) => {
@@ -264,84 +267,147 @@ HS.criterionScore = (crit, county) => {
   return mix > 0 ? sum / mix : null;
 };
 
-/** Does the county pass every enabled filter? Missing data fails an enabled filter. */
-HS.passesFilters = (filters, county) => filters.every((f) => {
-  if (!f.enabled) return true;
-  const v = county.raw[f.metric];
-  if (v === null || v === undefined) return false;
-  if (f.op === "is") return v === f.value;
-  if (f.op === "min") return v >= f.value;
-  if (f.op === "max") return v <= f.value;
-  return true;
-});
+// ---------- requirements ----------
 
-/** Each switched-on criterion's share of the total weight (0-1), keyed by id. */
+/** Is this requirement actually limiting anything? (on, and has a bound or is yes/no) */
+HS.isActive = (part) => !!(part.require && part.require.on &&
+  (part.mode === "bool" || part.require.min !== null || part.require.max !== null));
+
+/** Stable key for a requirement: criterion id + slot of the part (metric can change with city size). */
+HS.reqKey = (crit, i) => `${crit.id}:${i}`;
+
+/** Every active requirement as { key, crit, part }, in panel order. */
+HS.requirements = (settings) => settings.criteria.flatMap((crit) =>
+  crit.parts.map((part, i) => ({ key: HS.reqKey(crit, i), crit, part })).filter((r) => HS.isActive(r.part)));
+
+/**
+ * Check one requirement for one county, on the RAW value:
+ * "pass", "fail", or "unknown" (no data). Yes/no parts must equal the good answer.
+ */
+HS.checkRequire = (part, county) => {
+  const v = county.raw[part.metric];
+  if (v === null || v === undefined) return "unknown";
+  if (part.mode === "bool") return v === part.good ? "pass" : "fail";
+  const { min, max } = part.require;
+  if (min !== null && v < min) return "fail";
+  if (max !== null && v > max) return "fail";
+  return "pass";
+};
+
+/** How far a failing value is from the limit, in the part's units (for near misses). */
+HS.missBy = (part, county) => {
+  const v = county.raw[part.metric];
+  if (typeof v !== "number") return null;
+  const { min, max } = part.require;
+  if (min !== null && v < min) return min - v;
+  if (max !== null && v > max) return v - max;
+  return 0;
+};
+
+// ---------- weights and the match score ----------
+
+/** A criterion counts toward the match score when its weight is above 0. */
+HS.isPreferred = (crit) => crit.weight > 0;
+
+/** "ignore" | "prefer" | "require" | "both", for labels. */
+HS.state = (crit) => {
+  const req = crit.parts.some(HS.isActive);
+  if (HS.isPreferred(crit)) return req ? "both" : "prefer";
+  return req ? "require" : "ignore";
+};
+
+/** Each criterion's share of the total weight (0-1), keyed by id. Linear: weight / sum. */
 HS.shares = (settings) => {
-  const total = settings.criteria.reduce((a, c) => a + HS.effectiveWeight(c), 0);
-  return Object.fromEntries(settings.criteria.map((c) => [c.id, total ? HS.effectiveWeight(c) / total : 0]));
+  const total = settings.criteria.reduce((a, c) => a + Math.max(0, c.weight), 0);
+  return Object.fromEntries(settings.criteria.map((c) => [c.id, total ? Math.max(0, c.weight) / total : 0]));
 };
 
 /**
  * Score one county with the given settings.
- * Returns { subs, total, nScores, needed, passes, mustFail, cutFail }.
- * - subs: every criterion's 0-100 sub-score (also for switched-off ones, so
- *   their map view still works), or null for no data.
- * - total: effective-weighted average of switched-on sub-scores that exist
- *   (missing ones' weight is shared out), or null if the county has data for
- *   fewer than 2/3 of the switched-on criteria.
- * - passes: false if any filter, must-have, or (eliminate/hybrid mode) cutoff rules it out.
+ * Returns { subs, total, nScores, needed, passes, fails, unknown, points }.
+ * - subs: every criterion's 0-100 sub-score (also ignored ones, so their map view works), or null.
+ * - total: weighted average of preferred sub-scores that exist (missing ones' weight is
+ *   shared out), or null with data for fewer than 2/3 of the preferred criteria.
+ * - points: each preferred criterion's contribution to the total (sums to total).
+ * - fails / unknown: requirement keys the county fails / can't be checked (no data).
+ * - passes: no fails, and (if settings.missing === "drop") no unknowns.
  */
 HS.scoreCounty = (settings, county) => {
-  const subs = {};
-  const mustFail = [], cutFail = [];
-  const cutting = settings.mode === "eliminate" || settings.mode === "hybrid";
-  let sum = 0, weights = 0, nScores = 0, nOn = 0;
+  const subs = {}, points = {};
+  const fails = [], unknown = [];
+  let sum = 0, weights = 0, nScores = 0, nPref = 0;
   for (const crit of settings.criteria) {
     const s = HS.criterionScore(crit, county);
     subs[crit.id] = s;
-    if (!crit.enabled) continue;
-    nOn++;
-    if (crit.must && crit.must.on && (s === null || s < crit.must.min)) mustFail.push(crit.id);
-    if (cutting && s !== null && s < HS.cutoff(crit)) cutFail.push(crit.id);
+    crit.parts.forEach((part, i) => {
+      if (!HS.isActive(part)) return;
+      const r = HS.checkRequire(part, county);
+      if (r === "fail") fails.push(HS.reqKey(crit, i));
+      else if (r === "unknown") unknown.push(HS.reqKey(crit, i));
+    });
+    if (!HS.isPreferred(crit)) continue;
+    nPref++;
     if (s === null) continue;
     nScores++;
-    const w = HS.effectiveWeight(crit);
-    sum += w * s;
-    weights += w;
+    sum += crit.weight * s;
+    weights += crit.weight;
   }
-  const needed = Math.ceil(HS.MIN_SHARE * nOn);
-  const total = nOn > 0 && nScores >= needed && weights > 0 ? sum / weights : null;
-  const passes = mustFail.length === 0 && cutFail.length === 0 && HS.passesFilters(settings.filters, county);
-  return { subs, total, nScores, needed, passes, mustFail, cutFail };
+  const needed = Math.ceil(HS.MIN_SHARE * nPref);
+  const total = nPref > 0 && nScores >= needed && weights > 0 ? sum / weights : null;
+  if (total !== null) {
+    for (const crit of settings.criteria) {
+      if (HS.isPreferred(crit) && subs[crit.id] !== null) points[crit.id] = (crit.weight * subs[crit.id]) / weights;
+    }
+  }
+  const passes = fails.length === 0 && (settings.missing !== "drop" || unknown.length === 0);
+  return { subs, total, nScores, needed, passes, fails, unknown, points };
 };
 
-/** Merge saved settings onto current defaults by id, so new criteria/fields still appear. */
+/**
+ * Explain what the requirements are doing, given every county's scoreCounty result.
+ * Returns { counties, passing, reqs: [{ key, crit, part, removes, onlyThis, unknown }], nearMisses }.
+ * - removes:  counties that fail this requirement (whatever else they fail)
+ * - onlyThis: counties that fail ONLY this one: they come back if it is relaxed
+ * - unknown:  counties with no data for it (kept unless settings.missing === "drop")
+ * - nearMisses: [{ geoid, key }] counties failing exactly one requirement
+ */
+HS.analyze = (settings, results) => {
+  const reqs = HS.requirements(settings).map((r) => ({ ...r, removes: 0, onlyThis: 0, unknown: 0 }));
+  const byKey = Object.fromEntries(reqs.map((r) => [r.key, r]));
+  const nearMisses = [];
+  let passing = 0, n = 0;
+  for (const [geoid, r] of Object.entries(results)) {
+    n++;
+    if (r.passes) passing++;
+    for (const k of r.fails) byKey[k].removes++;
+    for (const k of r.unknown) byKey[k].unknown++;
+    if (r.fails.length === 1) { byKey[r.fails[0]].onlyThis++; nearMisses.push({ geoid, key: r.fails[0] }); }
+  }
+  return { counties: n, passing, reqs, nearMisses };
+};
+
+/** Merge saved settings onto current defaults by id, so new criteria and fields still appear. */
 HS.mergeSettings = (saved) => {
   const base = HS.defaultSettings();
+  // Older versions used modes, importance, and filters: start fresh rather than guess.
   if (!saved || saved.version !== base.version) return base;
-  if (HS.MODES.includes(saved.mode)) base.mode = saved.mode;
   if (["relative", "absolute"].includes(saved.colorScale)) base.colorScale = saved.colorScale;
   if (Number.isInteger(saved.topN) && saved.topN >= 0) base.topN = saved.topN;
+  if (["keep", "drop"].includes(saved.missing)) base.missing = saved.missing;
   for (const crit of base.criteria) {
     const s = (saved.criteria || []).find((c) => c.id === crit.id);
     if (!s) continue;
-    if (typeof s.importance === "number") crit.importance = s.importance;
-    if (typeof s.enabled === "boolean") crit.enabled = s.enabled;
-    if (s.must && typeof s.must.min === "number") crit.must = { on: !!s.must.on, min: s.must.min };
+    if (typeof s.weight === "number") crit.weight = Math.max(0, Math.min(10, s.weight));
     crit.parts.forEach((part, i) => {
       const sp = (s.parts || [])[i];
       if (!sp) return;
       for (const k of ["mode", "mix", "curve", "good"]) if (sp[k] !== undefined) part[k] = sp[k];
       if (part.sizeOptions && sp.metric in part.sizeOptions) part.metric = sp.metric;
+      if (sp.require && typeof sp.require === "object") {
+        const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+        part.require = { on: !!sp.require.on, min: num(sp.require.min), max: num(sp.require.max) };
+      }
     });
-  }
-  for (const f of base.filters) {
-    const s = (saved.filters || []).find((x) => x.id === f.id);
-    if (s) {
-      f.enabled = !!s.enabled;
-      if (s.value !== undefined) f.value = s.value;
-      if (f.sizeOptions && s.metric in f.sizeOptions) f.metric = s.metric;
-    }
   }
   return base;
 };
@@ -353,17 +419,32 @@ HS.defaultCurve = (values) => {
   return [[q(0.05), 0], [q(0.25), 100], [q(0.75), 100], [q(0.95), 0]];
 };
 
+const fmtNum = (x) => Number(x).toLocaleString(undefined, { maximumFractionDigits: 3 });
+
 /** One-line plain-English description of how a part is scored. */
 HS.describePart = (part) => {
-  const fmt = (x) => Number(x).toLocaleString(undefined, { maximumFractionDigits: 3 });
   switch (part.mode) {
     case "higher": return "More is better (percentile)";
     case "lower": return "Less is better (percentile)";
     case "bool": return part.good === false ? "Better without it" : "Better with it";
     case "band": {
       const full = part.curve.filter(([, y]) => y >= 100).map(([x]) => x);
-      return full.length ? `Ideal: ${fmt(Math.min(...full))} to ${fmt(Math.max(...full))} ${part.unit}` : "Custom curve";
+      return full.length ? `Ideal: ${fmtNum(Math.min(...full))} to ${fmtNum(Math.max(...full))} ${part.unit}` : "Custom curve";
     }
     default: return "";
   }
+};
+
+/** Plain-English requirement, e.g. "Annual precipitation 25 to 60 in". */
+HS.describeRequire = (part) => {
+  if (part.mode === "bool") {
+    const cats = part.categories || ["No state income tax", "Has a state income tax"];
+    return `Must be: ${part.good === false ? cats[0] : cats[1]}`;
+  }
+  const { min, max } = part.require;
+  const u = part.unit ? ` ${part.unit}` : "";
+  if (min !== null && max !== null) return `${part.label} ${fmtNum(min)} to ${fmtNum(max)}${u}`;
+  if (min !== null) return `${part.label} at least ${fmtNum(min)}${u}`;
+  if (max !== null) return `${part.label} at most ${fmtNum(max)}${u}`;
+  return `${part.label}: no limit set`;
 };

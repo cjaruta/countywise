@@ -127,3 +127,11 @@ table.sources th, table.sources td { border-bottom: 1px solid #eee; padding: 4px
   #legend { left: 12px; font-size: 11px; padding: 6px 8px; max-width: 60%; }
   #details { right: 12px; left: 12px; width: auto; top: calc(45% + 12px); max-height: 50%; }
 }
+
+/* M7 step 1: criterion state badge and requirement inputs */
+.crit-head .state { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #eee; color: #555; white-space: nowrap; }
+.crit-head .state.prefer { background: #e5f5e0; color: #1b6e2e; }
+.crit-head .state.require { background: #fdebd0; color: #8a4b00; }
+.crit-head .state.both { background: #dbe9f6; color: #1d4e89; }
+.part .req { flex-wrap: wrap; gap: 4px; }
+.part .req input[type=number] { width: 80px; }

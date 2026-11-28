@@ -7,7 +7,7 @@
 // counties it takes a few milliseconds, so the map recolors instantly.
 //
 // Two map modes:
-//   total view  - your weighted total score (greens), with filters and must-haves
+//   total view  - your match score (greens); counties failing a requirement are gray
 //   single view - one criterion over the whole country: a measured value in a
 //                 themed color ramp, or that criterion's 0-100 score (red-green)
 
@@ -21,6 +21,7 @@ let counties = {};        // geoid -> { name, bbox, raw, pct, ref } from metrics
 let names = {};           // geoid -> "Sevier County, TN"
 let bboxes = {};          // geoid -> [[minLng, minLat], [maxLng, maxLat]]
 let results = {};         // geoid -> HS.scoreCounty result
+let analysis = null;      // HS.analyze: what each requirement removes
 let selectedId = null;
 let view = null;          // null = total view; else { crit: id, part: metric | "score" }
 
@@ -123,7 +124,6 @@ map.on("load", async () => {
   map.fitBounds(all, { padding: 30, duration: 0 });
 
   buildCriteriaUI();
-  buildFiltersUI();
   setUpMapInteraction();
   recompute();
 });
@@ -140,25 +140,18 @@ function schedule() {
 
 function recompute() {
   for (const [geoid, county] of Object.entries(counties)) results[geoid] = HS.scoreCounty(settings, county);
+  analysis = HS.analyze(settings, results);
   if (view) paintSingle(); else paintTotal();
   renderTopList();
-  renderFilterCount();
   renderRemaining();
   updateCards();
   if (selectedId) renderDetails(selectedId);
 }
 
 const ABSOLUTE_BREAKS = [40, 55, 70, 85];       // fixed bands for the "Absolute" color option
-const SURVIVOR_COLOR = "#31a354";               // eliminate mode: one color for "still in"
 const FADED = "#f6f6f6";                        // passing, but outside "highlight top N"
 
-const MODE_HELP = {
-  rank: "Every county gets a weighted score; nothing is removed except by filters and must-haves.",
-  eliminate: "Importance becomes a cutoff: 1 = none, each step +10, 10 = must score 90+. Counties below any cutoff are removed. No data never eliminates.",
-  hybrid: "Cutoffs remove counties first (as in Eliminate), then the survivors are ranked by weighted score.",
-};
-
-/** Total view: depends on mode, color scale, and "highlight top N". */
+/** Total view: match score of counties meeting every requirement; color scale and "highlight top N". */
 function paintTotal() {
   const survivors = Object.entries(results).filter(([, r]) => r.passes && r.total !== null);
   const topIds = settings.topN > 0
@@ -171,11 +164,10 @@ function paintTotal() {
     });
   }
   const shown = survivors.filter(([g]) => !topIds || topIds.has(g)).map(([, r]) => r.total);
-  const single = settings.mode === "eliminate";
   // Quantile groups are meaningless for a handful of counties, so fall back to fixed bands.
   const absolute = settings.colorScale === "absolute" || shown.length < 10;
   const breaks = absolute ? ABSOLUTE_BREAKS : shown.length ? quantileBreaks(shown, TOTAL_COLORS.length) : [20, 40, 60, 80];
-  const color = single ? SURVIVOR_COLOR : stepOn("total", TOTAL_COLORS, breaks);
+  const color = stepOn("total", TOTAL_COLORS, breaks);
   map.setPaintProperty("county-fill", "fill-color", ["case",
     ["boolean", ["feature-state", "filtered"], false], GRAY_FILTERED,
     ["boolean", ["feature-state", "nodata"], false], GRAY_NODATA,
@@ -183,22 +175,16 @@ function paintTotal() {
     color]);
 
   const el = document.getElementById("legend");
-  if (!shown.length) { el.innerHTML = "<div class='title'>No counties left: loosen a cutoff, must-have, or filter</div>"; return; }
-  let rows;
-  if (single) {
-    rows = legendRow(SURVIVOR_COLOR, `Survives every cutoff (${survivors.length})`);
-  } else {
-    const lo = absolute ? 0 : Math.min(...shown), hi = absolute ? 100 : Math.max(...shown);
-    const edges = [lo, ...breaks, hi];
-    rows = TOTAL_COLORS.map((c, i) => legendRow(c, `${Math.round(edges[i])} to ${Math.round(edges[i + 1])}`)).join("");
-  }
-  const title = single ? "Eliminate mode" :
-    `${settings.mode === "hybrid" ? "Hybrid: survivors ranked" : "Your total score"} (0-100), ${absolute ? "fixed bands" : "5 equal groups"}`;
+  if (!shown.length) { el.innerHTML = "<div class='title'>No counties left: relax a requirement</div>"; return; }
+  const lo = absolute ? 0 : Math.min(...shown), hi = absolute ? 100 : Math.max(...shown);
+  const edges = [lo, ...breaks, hi];
+  const rows = TOTAL_COLORS.map((c, i) => legendRow(c, `${Math.round(edges[i])} to ${Math.round(edges[i + 1])}`)).join("");
+  const title = `Match score (0-100), ${absolute ? "fixed bands" : "5 equal groups"}`;
   const fewNote = settings.colorScale !== "absolute" && shown.length < 10
-    ? `<div class="hint">Only ${shown.length} counties left, so fixed bands are used. Lower some importances or switch criteria off to see more.</div>` : "";
+    ? `<div class="hint">Only ${shown.length} counties left, so fixed bands are used.</div>` : "";
   el.innerHTML = `<div class="title">${title}</div>${fewNote}${rows}` +
     (topIds ? legendRow(FADED, `Passes, but outside your top ${settings.topN}`) : "") +
-    legendRow(GRAY_FILTERED, settings.mode === "rank" ? "Ruled out by filters or must-haves" : "Eliminated (cutoffs, must-haves, filters)") +
+    legendRow(GRAY_FILTERED, "Ruled out by a requirement") +
     legendRow(GRAY_NODATA, "Not enough data");
 }
 
@@ -225,7 +211,7 @@ function paintSingle() {
     // Nothing to show yet (e.g. drive times before the ORS run): everything gray.
     map.setPaintProperty("county-fill", "fill-color", GRAY_NODATA);
     document.getElementById("legend").innerHTML = `<div class="title">${crit.label}: no data loaded yet</div>
-      <button class="small" id="back-total">Back to total score</button>`;
+      <button class="small" id="back-total">Back to match score</button>`;
     document.getElementById("back-total").addEventListener("click", () => setView(null));
     return;
   }
@@ -262,8 +248,8 @@ function paintSingle() {
     <div class="part-switch">${partButtons}</div>
     ${colors.map((c, i) => legendRow(c, labels[i])).join("")}
     ${legendRow(GRAY_NODATA, "No data")}
-    <div class="hint">${note} Filters are not applied in this view.${view.info ? " Information only: never scored." : ""}</div>
-    <button class="small" id="back-total">Back to total score</button>`;
+    <div class="hint">${note} Requirements are not applied in this view.${view.info ? " Information only: never scored." : ""}</div>
+    <button class="small" id="back-total">Back to match score</button>`;
   el.querySelectorAll("[data-part]").forEach((b) => b.addEventListener("click", () => { view.part = b.dataset.part; recompute(); }));
   el.querySelector("#back-total").addEventListener("click", () => setView(null));
 }
@@ -290,12 +276,13 @@ function setView(next) {
 function buildCriteriaUI() {
   const root = document.getElementById("criteria");
   root.innerHTML = "";
-  settings.criteria.filter((c) => !c.group).forEach((crit) => root.appendChild(criterionCard(crit)));
-  const demo = document.createElement("h3");
-  demo.className = "group-head";
-  demo.innerHTML = "Demographics <span class='hint'>(off by default: check the ones you care about)</span>";
-  root.appendChild(demo);
-  settings.criteria.filter((c) => c.group === "demographics").forEach((crit) => root.appendChild(criterionCard(crit)));
+  for (const theme of HS.THEMES) {
+    const head = document.createElement("h3");
+    head.className = "group-head";
+    head.innerHTML = theme.label + (theme.note ? ` <span class='hint'>(${theme.note})</span>` : "");
+    root.appendChild(head);
+    settings.criteria.filter((c) => c.theme === theme.id).forEach((crit) => root.appendChild(criterionCard(crit)));
+  }
   const info = document.createElement("div");
   info.className = "info-layers";
   info.innerHTML = `<h3 class="group-head">Data layers <span class="hint">(view only, never scored)</span></h3>` +
@@ -315,55 +302,41 @@ function criterionCard(crit) {
   card.dataset.id = crit.id;
   card.innerHTML = `
     <div class="crit-head">
-      <input type="checkbox" class="enabled" ${crit.enabled ? "checked" : ""}
-        title="Uncheck if this doesn't matter to you" aria-label="${crit.label} on/off">
       <span class="name">${crit.label}</span>
+      <span class="state"></span>
       <button class="view-btn" title="Show only ${crit.label} on the map" aria-label="Map ${crit.label}">Map</button>
     </div>
     <div class="crit-weight">
-      <span class="lbl">Importance</span>
-      <input type="range" class="importance" min="1" max="10" step="1" value="${crit.importance}" aria-label="${crit.label} importance">
+      <span class="lbl">Prefer</span>
+      <input type="range" class="weight" min="0" max="10" step="1" value="${crit.weight}" aria-label="${crit.label} weight (0 = ignore)">
       <span class="w"></span>
-      <span class="share" title="Share of your total score"></span>
+      <span class="share" title="Share of your match score"></span>
     </div>
     <div class="summary"></div>
-    <details><summary>How it's scored</summary>
+    <div class="reqs"></div>
+    <details><summary>Require limits and scoring details</summary>
       <div class="help">${crit.help}</div>
-      <div class="must row"><label><input type="checkbox" class="must-on" ${crit.must.on ? "checked" : ""}>
-        Must-have: score at least</label>
-        <input type="number" class="must-min" min="0" max="100" step="5" value="${crit.must.min}"></div>
       <div class="parts"></div>
     </details>`;
-  card.querySelector(".enabled").addEventListener("change", (e) => { crit.enabled = e.target.checked; schedule(); });
-  card.querySelector(".importance").addEventListener("input", (e) => { crit.importance = Number(e.target.value); schedule(); });
+  card.querySelector(".weight").addEventListener("input", (e) => { crit.weight = Number(e.target.value); schedule(); });
   card.querySelector(".view-btn").addEventListener("click", () => {
     setView(view && view.crit === crit.id ? null : { crit: crit.id, part: crit.parts[0].metric });
   });
-  card.querySelector(".must-on").addEventListener("change", (e) => { crit.must.on = e.target.checked; schedule(); });
-  card.querySelector(".must-min").addEventListener("change", (e) => {
-    const v = Number(e.target.value);
-    if (Number.isFinite(v)) { crit.must.min = Math.max(0, Math.min(100, v)); schedule(); }
-  });
   const parts = card.querySelector(".parts");
-  crit.parts.forEach((part) => parts.appendChild(partControls(crit, part)));
+  crit.parts.forEach((part, i) => parts.appendChild(partControls(crit, part, i)));
   return card;
 }
 
-/** "N of 3,109 counties remain" under the mode controls. */
+/** "N of 3,109 counties meet your requirements" above the criteria. */
 function renderRemaining() {
   const all = Object.values(results);
   const left = all.filter((r) => r.passes && r.total !== null).length;
-  document.getElementById("remaining").textContent =
-    `${left.toLocaleString()} of ${all.length.toLocaleString()} counties ${settings.mode === "rank" ? "in play" : "remain"}`;
-  document.getElementById("mode-help").textContent = MODE_HELP[settings.mode];
-}
-
-/** How many counties each criterion's cutoff removes on its own (eliminate/hybrid). */
-function cutCounts() {
-  const counts = {};
-  for (const c of settings.criteria) counts[c.id] = 0;
-  for (const r of Object.values(results)) for (const id of r.cutFail) counts[id]++;
-  return counts;
+  const nReq = analysis.reqs.length;
+  const unknown = all.filter((r) => r.passes && r.unknown.length).length;
+  document.getElementById("remaining").textContent = nReq
+    ? `${left.toLocaleString()} of ${all.length.toLocaleString()} counties meet your ${nReq} requirement${nReq > 1 ? "s" : ""}` +
+      (unknown && settings.missing === "keep" ? ` (${unknown.toLocaleString()} kept with missing data)` : "")
+    : `${left.toLocaleString()} of ${all.length.toLocaleString()} counties scored. No requirements yet: open a criterion to require a limit.`;
 }
 
 /** Refresh what depends on settings: shares, summaries, on/off look, active map button. */
@@ -371,44 +344,56 @@ function updateInfoButtons() {
   document.querySelectorAll("[data-info]").forEach((b) => b.classList.toggle("on", !!view && view.info && view.crit === b.dataset.info));
 }
 
+const STATE_LABEL = { ignore: "ignored", prefer: "preferred", require: "required", both: "preferred + required" };
+
 function updateCards() {
   updateInfoButtons();
   const shares = HS.shares(settings);
-  const cutting = settings.mode !== "rank";
-  const cuts = cutting ? cutCounts() : {};
+  const byKey = Object.fromEntries(analysis.reqs.map((r) => [r.key, r]));
   for (const crit of settings.criteria) {
     const card = document.querySelector(`.crit[data-id="${crit.id}"]`);
     if (!card) continue;
-    card.classList.toggle("off", !crit.enabled);
+    const state = HS.state(crit);
+    card.classList.toggle("off", state === "ignore");
+    card.querySelector(".state").textContent = STATE_LABEL[state];
+    card.querySelector(".state").className = `state ${state}`;
     card.querySelector(".view-btn").classList.toggle("on", !!view && !view.info && view.crit === crit.id);
-    card.querySelector(".w").textContent = crit.importance;
-    card.querySelector(".share").textContent = crit.enabled ? `${fmtPct(shares[crit.id])} of total` : "off";
-    const must = crit.must.on && crit.enabled ? ` Must score ${crit.must.min}+.` : "";
-    card.querySelector(".summary").textContent =
-      crit.parts.map((p) => (crit.parts.length > 1 ? `${p.label}: ` : "") + HS.describePart(p)).join("; ") + "." + must;
+    card.querySelector(".w").textContent = crit.weight || "off";
+    card.querySelector(".share").textContent = HS.isPreferred(crit) ? `${fmtPct(shares[crit.id])} of score` : "";
+    card.querySelector(".summary").textContent = HS.isPreferred(crit)
+      ? crit.parts.map((p) => (crit.parts.length > 1 ? `${p.label}: ` : "") + HS.describePart(p)).join("; ") + "."
+      : "Not in your match score.";
     const noData = crit.parts.every((p) => Object.values(counties).every((c) => c.raw[p.metric] == null));
     if (noData) card.querySelector(".summary").textContent += " No data loaded yet.";
-    let cut = card.querySelector(".cut");
-    if (!cut) { cut = document.createElement("div"); cut.className = "cut"; card.querySelector(".summary").after(cut); }
-    cut.textContent = cutting && crit.enabled
-      ? (HS.cutoff(crit) > 0
-          ? (HS.isYesNo(crit) ? `Deal-breaker: removes ${cuts[crit.id].toLocaleString()} counties` :
-             `Cutoff: must score ${HS.cutoff(crit)}+ · removes ${cuts[crit.id].toLocaleString()} counties on its own`)
-          : HS.isYesNo(crit) ? `Cutoff: none until importance ${HS.BOOL_CUT_AT} (yes/no criterion)` : "Cutoff: none (importance 1)")
-      : "";
+    // Active requirements, each with what it removes.
+    card.querySelector(".reqs").innerHTML = crit.parts.map((part, i) => {
+      const r = byKey[HS.reqKey(crit, i)];
+      if (!r) return "";
+      return `<div class="cut">Requires ${HS.describeRequire(part)} · removes ${r.removes.toLocaleString()}` +
+        (r.onlyThis ? ` (${r.onlyThis.toLocaleString()} only by this)` : "") +
+        (r.unknown ? ` · ${r.unknown.toLocaleString()} no data` : "") + `</div>`;
+    }).join("");
   }
 }
 
-function partControls(crit, part) {
+function partControls(crit, part, slot) {
   const box = document.createElement("div");
   box.className = "part";
   const render = () => {
+    const req = part.require;
+    const reqRow = part.mode === "bool"
+      ? `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Require: ${HS.describeRequire(part).replace("Must be: ", "")}</label></div>`
+      : `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Require</label>
+          at least <input type="number" step="any" class="req-min" value="${req.min ?? ""}" placeholder="none">
+          at most <input type="number" step="any" class="req-max" value="${req.max ?? ""}" placeholder="none">
+          <span class="hint">${part.unit || ""}</span></div>`;
     const modeOptions = part.mode === "bool"
       ? [["false", "Better without it"], ["true", "Better with it"]]
       : [["higher", "More is better"], ["lower", "Less is better"], ["band", "Ideal range"]];
     const current = part.mode === "bool" ? String(part.good) : part.mode;
     box.innerHTML = `
       <div><b>${part.label}</b></div>
+      ${reqRow}
       <div class="row"><label>Scoring</label>
         <select class="mode">${modeOptions.map(([v, t]) => `<option value="${v}" ${v === current ? "selected" : ""}>${t}</option>`).join("")}</select>
       </div>
@@ -417,6 +402,13 @@ function partControls(crit, part) {
       ${crit.parts.length > 1 ? `<div class="row"><label>Share of "${crit.label}"</label>
         <input class="mix" type="range" min="0" max="5" step="1" value="${part.mix}"><span class="mixv">${part.mix}</span></div>` : ""}
       ${part.mode === "band" ? curveEditor(part) : ""}`;
+    box.querySelector(".req-on").addEventListener("change", (e) => { req.on = e.target.checked; schedule(); });
+    for (const [cls, key] of [[".req-min", "min"], [".req-max", "max"]]) {
+      box.querySelector(cls)?.addEventListener("change", (e) => {
+        const v = e.target.value.trim() === "" ? null : Number(e.target.value);
+        if (v === null || Number.isFinite(v)) { req[key] = v; schedule(); }
+      });
+    }
     box.querySelector(".mode").addEventListener("change", (e) => {
       if (part.mode === "bool") part.good = e.target.value === "true";
       else {
@@ -471,13 +463,13 @@ function curveEditor(part) {
     <span class="hint">Straight lines between points; flat beyond the ends.</span></div>`;
 }
 
-/** Put the mode/color/top-N controls in sync with settings (on load and after reset). */
+/** Put the color/top-N/missing-data controls in sync with settings (on load and after reset). */
 function syncModeControls() {
-  document.getElementById("mode").value = settings.mode;
   document.getElementById("color-scale").value = settings.colorScale;
   document.getElementById("top-n").value = settings.topN;
+  document.getElementById("missing").value = settings.missing;
 }
-document.getElementById("mode").addEventListener("change", (e) => { settings.mode = e.target.value; schedule(); });
+document.getElementById("missing").addEventListener("change", (e) => { settings.missing = e.target.value; schedule(); });
 document.getElementById("color-scale").addEventListener("change", (e) => { settings.colorScale = e.target.value; schedule(); });
 document.getElementById("top-n").addEventListener("change", (e) => {
   const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
@@ -490,42 +482,8 @@ document.getElementById("reset").addEventListener("click", () => {
   view = null;
   syncModeControls();
   buildCriteriaUI();
-  buildFiltersUI();
   schedule();
 });
-
-// ---------- filters ----------
-
-function buildFiltersUI() {
-  const root = document.getElementById("filters");
-  root.innerHTML = "";
-  for (const f of settings.filters) {
-    const row = document.createElement("div");
-    row.className = "filter";
-    const valueInput = f.op === "is" ? ""
-      : f.choices ? `<select class="fval">${f.choices.map((c) => `<option value="${c}" ${c === f.value ? "selected" : ""}>${c}</option>`).join("")}</select>`
-      : `<input type="number" step="any" value="${f.value}">`;
-    const sizeInput = f.sizeOptions ? ` of a <select class="fsize">${Object.entries(f.sizeOptions)
-      .map(([m, t]) => `<option value="${m}" ${m === f.metric ? "selected" : ""}>${t}</option>`).join("")}</select> city` : "";
-    row.innerHTML = `<label><input type="checkbox" ${f.enabled ? "checked" : ""}> ${f.label}</label>` +
-      (f.op === "is" ? "" : `${valueInput} <span class="hint">${f.unit || ""}</span>${sizeInput}`);
-    row.querySelector("input[type=checkbox]").addEventListener("change", (e) => { f.enabled = e.target.checked; schedule(); });
-    row.querySelector("input[type=number], select.fval")?.addEventListener("change", (e) => {
-      const v = Number(e.target.value);
-      if (Number.isFinite(v)) { f.value = v; schedule(); }
-    });
-    row.querySelector("select.fsize")?.addEventListener("change", (e) => { f.metric = e.target.value; schedule(); });
-    root.appendChild(row);
-  }
-}
-
-function renderFilterCount() {
-  const total = Object.keys(results).length;
-  const passing = Object.values(results).filter((r) => r.passes).length;
-  const musts = settings.criteria.filter((c) => c.enabled && c.must.on).length;
-  document.getElementById("filter-count").textContent =
-    `${passing} of ${total} counties pass your filters` + (musts ? ` and ${musts} must-have(s).` : ".");
-}
 
 // ---------- top 20 ----------
 
@@ -537,7 +495,7 @@ function renderTopList() {
   const list = document.getElementById("top-list");
   list.innerHTML = top.length
     ? top.map(([g, r]) => `<li data-geoid="${g}">${names[g]}<span class="score">${Math.round(r.total)}</span></li>`).join("")
-    : "<p class='hint'>No counties pass your filters and must-haves.</p>";
+    : "<p class='hint'>No counties meet your requirements.</p>";
   list.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
     const g = li.dataset.geoid;
     map.fitBounds(bboxes[g], { padding: 120, maxZoom: 7.5 });
@@ -558,32 +516,32 @@ function renderDetails(geoid) {
   const el = document.getElementById("details");
   if (!geoid) { el.hidden = true; return; }
   const county = counties[geoid], r = results[geoid];
-  const weightSum = settings.criteria.reduce((a, c) => a + (r.subs[c.id] !== null ? HS.effectiveWeight(c) : 0), 0);
+  const reqFor = (crit, keys) => crit.parts.map((p, i) => (keys.includes(HS.reqKey(crit, i)) ? p : null)).filter(Boolean);
   const rows = settings.criteria.map((c) => {
     const s = r.subs[c.id];
-    const points = !c.enabled || s === null || weightSum === 0 || r.total === null
-      ? null : (HS.effectiveWeight(c) * s) / weightSum;
+    const pts = r.points[c.id];
     const raws = c.parts.map((p) => `<div class="raw">${p.label}: <b>${fmtValue(p, county.raw[p.metric])}</b></div>`).join("") +
       (c.extra || []).map((x) => `<div class="raw">${x.label}: <b>${county.raw[x.field] ?? "no data"}</b></div>`).join("");
-    const failed = r.mustFail.includes(c.id) ? ` <span class="filtered">below must-have ${c.must.min}</span>`
-      : r.cutFail.includes(c.id) ? ` <span class="filtered">below cutoff ${HS.cutoff(c)}</span>` : "";
-    return `<div class="drow ${c.enabled ? "" : "off"}">
+    const failed = reqFor(c, r.fails).map((p) => ` <span class="filtered">fails: ${HS.describeRequire(p)}</span>`).join("") +
+      reqFor(c, r.unknown).map((p) => ` <span class="hint">can't check: no data</span>`).join("");
+    const state = HS.state(c);
+    return `<div class="drow ${state === "ignore" ? "off" : ""}">
       <div class="top"><span class="cname">${c.label}${failed}</span>
-        <span class="nums">score ${fmtScore(s)} · ${c.enabled
-          ? `importance ${c.importance} · ${points === null ? "-" : points.toFixed(1) + " pts"}` : "off"}</span></div>
+        <span class="nums">score ${fmtScore(s)} · ${HS.isPreferred(c)
+          ? `weight ${c.weight} · ${pts === undefined ? "-" : pts.toFixed(1) + " pts"}` : STATE_LABEL[state]}</span></div>
       <div class="bar"><span style="width:${s === null ? 0 : Math.max(0, Math.min(100, s))}%"></span></div>
       ${raws}</div>`;
   }).join("");
   el.innerHTML = `<button class="close" aria-label="Close">×</button>
     <h2>${names[geoid]}</h2>
-    <div class="total">Total: <b>${r.total === null
+    <div class="total">Match score: <b>${r.total === null
       ? `not enough data (${r.nScores} of ${r.needed} needed)` : Math.round(r.total) + " / 100"}</b></div>
-    ${r.passes ? "" : `<div class="filtered">Ruled out by your ${r.mustFail.length ? "must-haves" : r.cutFail.length ? "cutoffs" : "filters"}.</div>`}
+    ${r.passes ? "" : `<div class="filtered">Ruled out: fails ${r.fails.length || "missing-data"} requirement${r.fails.length === 1 ? "" : "s"}.</div>`}
     ${rows}
     ${HS.INFO_LAYERS.map((l) => `<div class="drow info"><div class="top"><span class="cname">${l.label}</span>
       <span class="nums">not scored</span></div>${l.parts.map((p) =>
         `<div class="raw">${p.label}: <b>${fmtValue(p, county.raw[p.metric])}</b></div>`).join("")}</div>`).join("")}
-    <p class="hint">Bar = 0-100 score for that criterion. Points = its share of the total.
+    <p class="hint">Bar = 0-100 score for that criterion. Points = what it adds to the match score (they sum to the total).
     Percentile scores are relative to all loaded counties.</p>`;
   el.querySelector(".close").addEventListener("click", () => select(null));
   el.hidden = false;
@@ -626,7 +584,7 @@ function tooltipText(id) {
     const part = crit.parts.find((p) => p.metric === view.part);
     return `${part.label}: ${fmtValue(part, counties[id].raw[view.part])}`;
   }
-  if (!r.passes) return settings.mode === "rank" ? "ruled out" : "eliminated";
+  if (!r.passes) return `ruled out (${r.fails.length || "missing data"})`;
   return r.total === null ? "not enough data" : `score ${Math.round(r.total)}`;
 }
 
