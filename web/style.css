@@ -221,3 +221,9 @@ svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .nice-head { margin: 14px 0 0; font-size: 15px; }
 .must-btn { font-size: 11px; padding: 2px 8px; border: 1px solid #e0c8a0; border-radius: 10px; background: #fff; color: #8a4b00; white-space: nowrap; }
 .must-btn.on { background: #8a4b00; border-color: #8a4b00; color: #fff; }
+
+/* Location filter */
+.crit.loc .row label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.state-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 6px; font-size: 12px; margin-top: 4px; }
+.state-grid label { white-space: nowrap; }
+.must-row .mregion { font-size: 12px; }

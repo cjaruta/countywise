@@ -24,7 +24,7 @@
 
 const HS = {};
 
-HS.SETTINGS_VERSION = 6;   // 6: must-haves first, slider at 10 = must-have; older saves reset once
+HS.SETTINGS_VERSION = 7;   // 7: Location must-have; older saves reset once
 HS.MIN_SHARE = 2 / 3;      // share of preferred criteria a county needs data for
 
 // Color ramps (light = low value, dark = high), 7 classes, mostly ColorBrewer.
@@ -51,6 +51,7 @@ HS.RAMPS = {
 
 // Themes group criteria in the panel (SPEC table). Order = display order.
 HS.THEMES = [
+  { id: "location", label: "Location", note: "a filter only: limits where to look, never changes scores" },
   { id: "climate", label: "Climate" },
   { id: "land", label: "Land" },
   { id: "cost", label: "Cost and taxes" },
@@ -63,10 +64,40 @@ HS.THEMES = [
 
 const DRIVE_SIZES = { drive_min_50k: "50k+", drive_min_100k: "100k+", drive_min_250k: "250k+" };
 
+// Regions as explicit state lists (CONUS + DC), shown in the app so they can be checked and edited.
+// Colloquial regions overlap on purpose ("South" contains "Gulf Coast")..
+HS.STATES = ["AL", "AR", "AZ", "CA", "CO", "CT", "DC", "DE", "FL", "GA", "IA", "ID", "IL", "IN", "KS", "KY", "LA",
+  "MA", "MD", "ME", "MI", "MN", "MO", "MS", "MT", "NC", "ND", "NE", "NH", "NJ", "NM", "NV", "NY", "OH", "OK", "OR",
+  "PA", "RI", "SC", "SD", "TN", "TX", "UT", "VA", "VT", "WA", "WI", "WV", "WY"];
+HS.REGIONS = {
+  east_coast:    { label: "East Coast", states: ["ME", "NH", "MA", "RI", "CT", "NY", "NJ", "DE", "MD", "DC", "VA", "NC", "SC", "GA", "FL"] },
+  west_coast:    { label: "West Coast", states: ["WA", "OR", "CA"] },
+  pacific_nw:    { label: "Pacific Northwest", states: ["WA", "OR", "ID"] },
+  northeast:     { label: "Northeast", states: ["ME", "NH", "VT", "MA", "RI", "CT", "NY", "NJ", "PA"] },
+  new_england:   { label: "New England", states: ["ME", "NH", "VT", "MA", "RI", "CT"] },
+  mid_atlantic:  { label: "Mid-Atlantic", states: ["NY", "NJ", "PA", "DE", "MD", "DC"] },
+  southeast:     { label: "Southeast", states: ["VA", "WV", "NC", "SC", "GA", "FL", "AL", "MS", "TN", "KY"] },
+  south:         { label: "South", states: ["DE", "MD", "DC", "VA", "WV", "NC", "SC", "GA", "FL", "KY", "TN", "AL", "MS", "AR", "LA", "OK", "TX"] },
+  gulf_coast:    { label: "Gulf Coast", states: ["TX", "LA", "MS", "AL", "FL"] },
+  midwest:       { label: "Midwest", states: ["OH", "IN", "IL", "MI", "WI", "MN", "IA", "MO", "ND", "SD", "NE", "KS"] },
+  great_plains:  { label: "Great Plains", states: ["ND", "SD", "NE", "KS", "OK"] },
+  mountain_west: { label: "Mountain West", states: ["MT", "ID", "WY", "CO", "UT", "NV", "AZ", "NM"] },
+  southwest:     { label: "Southwest", states: ["AZ", "NM", "NV", "TX", "OK"] },
+};
+
+/** Counties carry their state in the name ("Sevier County, TN"); expose it as raw.state for the Location filter. */
+HS.prepareCounties = (counties) => {
+  for (const c of Object.values(counties)) c.raw.state = c.name.split(", ").pop();
+  return counties;
+};
+
 // Default weights are linear (1-10). Every part gets require: { on: false, min: null, max: null }
 // in HS.defaultSettings(); a few parts list default requirement values so that
 // switching "Require" on starts from a sensible limit (the old filters' values).
 HS.DEFAULT_CRITERIA = [
+  { id: "location", label: "Location", theme: "location", weight: 0, filterOnly: true,
+    help: "Limit the search to a region or to states you pick. A filter only: it never changes scores.",
+    parts: [{ metric: "state", label: "State", unit: "", mode: "set", mix: 0, categorical: true }] },
   { id: "solar", label: "Solar", theme: "climate", weight: 4,
     help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power.",
     parts: [
@@ -229,6 +260,7 @@ HS.defaultSettings = () => {
       const d = part.reqDefault || {};
       // auto: switched on by the slider reaching 10 (and switched off again when it leaves 10).
       part.require = { on: false, auto: false, min: d.min ?? null, max: d.max ?? null };
+      if (part.mode === "set") Object.assign(part.require, { states: [], region: null });
       delete part.reqDefault;
     }
   }
@@ -258,7 +290,7 @@ HS.partScore = (part, county) => {
     case "lower": { const p = county.pct[part.metric]; return p === undefined ? null : 100 - p; }
     case "band": return HS.piecewise(raw, part.curve);
     case "bool": return raw === part.good ? 100 : 0;
-    default: return null;
+    default: return null;   // "set" (Location) is a filter, never a score
   }
 };
 
@@ -278,7 +310,8 @@ HS.criterionScore = (crit, county) => {
 
 /** Is this requirement actually limiting anything? (on, and has a bound or is yes/no) */
 HS.isActive = (part) => !!(part.require && part.require.on &&
-  (part.mode === "bool" || part.require.min !== null || part.require.max !== null));
+  (part.mode === "set" ? (part.require.states || []).length > 0
+    : part.mode === "bool" || part.require.min !== null || part.require.max !== null));
 
 /** Stable key for a requirement: criterion id + slot of the part (metric can change with city size). */
 HS.reqKey = (crit, i) => `${crit.id}:${i}`;
@@ -294,6 +327,7 @@ HS.requirements = (settings) => settings.criteria.flatMap((crit) =>
 HS.checkRequire = (part, county) => {
   const v = county.raw[part.metric];
   if (v === null || v === undefined) return "unknown";
+  if (part.mode === "set") return part.require.states.includes(v) ? "pass" : "fail";
   if (part.mode === "bool") return v === part.good ? "pass" : "fail";
   const { min, max } = part.require;
   if (min !== null && v < min) return "fail";
@@ -303,6 +337,7 @@ HS.checkRequire = (part, county) => {
 
 /** How far a failing value is from the limit, in the part's units (for near misses). */
 HS.missBy = (part, county) => {
+  if (part.mode === "set") return null;
   const v = county.raw[part.metric];
   if (typeof v !== "number") return null;
   const { min, max } = part.require;
@@ -325,7 +360,14 @@ HS.MUST_AT = 10;   // a nice-to-have slider at 10 also makes the criterion a mus
 
 /** The measurement a criterion's must-have uses: the first one with a standard limit (or yes/no). -1 if none. */
 HS.mustSlot = (crit) => crit.parts.findIndex((p) =>
-  p.mode === "bool" || p.require.min !== null || p.require.max !== null);
+  p.mode === "set" ? (p.require.states || []).length > 0 : p.mode === "bool" || p.require.min !== null || p.require.max !== null);
+
+/** Set the Location filter to a region (or to a custom list of states when region is null). */
+HS.setLocation = (settings, region, states) => {
+  const part = settings.criteria.find((c) => c.id === "location").parts[0];
+  const list = region ? HS.REGIONS[region].states : states;
+  part.require = { ...part.require, on: list.length > 0, auto: false, region: region || null, states: [...new Set(list)].sort() };
+};
 
 /**
  * Set a criterion's nice-to-have weight. Reaching 10 switches on its standard
@@ -458,6 +500,10 @@ HS.mergeSettings = (saved) => {
       if (sp.require && typeof sp.require === "object") {
         const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
         part.require = { on: !!sp.require.on, auto: !!sp.require.auto, min: num(sp.require.min), max: num(sp.require.max) };
+        if (part.mode === "set") {
+          part.require.states = (sp.require.states || []).filter((s) => HS.STATES.includes(s));
+          part.require.region = sp.require.region in HS.REGIONS ? sp.require.region : null;
+        }
       }
     });
   }
@@ -494,6 +540,11 @@ HS.directionOptions = (part) => (part.mode === "bool"
 
 /** Plain-English requirement, e.g. "Annual precipitation 25 to 60 in". */
 HS.describeRequire = (part) => {
+  if (part.mode === "set") {
+    const r = part.require;
+    if (r.region) return `In the ${HS.REGIONS[r.region].label} (${r.states.length} states)`;
+    return r.states.length <= 4 ? `In ${r.states.join(", ")}` : `In ${r.states.length} states you picked`;
+  }
   if (part.mode === "bool") {
     const cats = part.categories || ["No state income tax", "Has a state income tax"];
     return `Must be: ${part.good === false ? cats[0] : cats[1]}`;

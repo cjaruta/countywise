@@ -102,7 +102,7 @@ function divergingBreaks(values) {
 map.on("load", async () => {
   // no-cache: re-check with the server each load, so new pipeline exports always show up.
   const metrics = await fetch("data/metrics.json", { cache: "no-cache" }).then((r) => r.json());
-  counties = metrics.counties;
+  counties = HS.prepareCounties(metrics.counties);
   for (const [g, c] of Object.entries(counties)) {
     names[g] = c.name;
     bboxes[g] = [[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]];
@@ -318,12 +318,12 @@ function themeSection(theme) {
         <span class="tcount">${crits.length}</span>
         <span class="tsum"></span>
       </button>
-      <div class="crit-weight theme-weight">
+      ${crits.every((c) => c.filterOnly) ? "" : `<div class="crit-weight theme-weight">
         <span class="lbl">Nice to have (all)</span>
         <input type="range" class="tw" min="0" max="10" step="1" aria-label="Weight for every ${theme.label} criterion">
         <span class="w twv"></span>
         <span class="share tshare"></span>
-      </div>
+      </div>`}
       ${theme.note ? `<div class="hint tnote">${theme.note}</div>` : ""}
     </div>
     <div class="theme-body"></div>`;
@@ -339,7 +339,7 @@ function themeSection(theme) {
   setOpen(!!ui.open[theme.id]);
   // The whole header bar toggles; the "Nice to have" slider below it does not.
   head.addEventListener("click", () => { ui.open[theme.id] = body.hidden; setOpen(body.hidden); saveUi(); });
-  sec.querySelector(".tw").addEventListener("input", (e) => {
+  sec.querySelector(".tw")?.addEventListener("input", (e) => {
     for (const c of crits) { HS.setWeight(c, Number(e.target.value)); rerenderParts(c); }
     schedule();
   });
@@ -358,6 +358,11 @@ function updateThemes() {
     const share = crits.reduce((a, c) => a + shares[c.id], 0);
     const same = crits.every((c) => c.weight === crits[0].weight);
     const slider = sec.querySelector(".tw");
+    if (!slider) {   // filter-only theme (Location): just say whether it's limiting anything
+      sec.querySelector(".tsum").textContent = nReq ? HS.describeRequire(crits[0].parts[0]) : "anywhere";
+      sec.classList.toggle("has-req", nReq > 0);
+      continue;
+    }
     if (document.activeElement !== slider) {
       slider.value = same ? crits[0].weight : Math.round(crits.reduce((a, c) => a + c.weight, 0) / crits.length);
     }
@@ -369,7 +374,53 @@ function updateThemes() {
   }
 }
 
+/** The Location card: pick a region, or tick individual states. */
+function locationCard(crit) {
+  const part = crit.parts[0];
+  const card = document.createElement("div");
+  card.className = "crit loc";
+  card.dataset.id = crit.id;
+  card.innerHTML = `
+    <div class="crit-head"><span class="name">${crit.label}</span><span class="state"></span></div>
+    <div class="row"><label>Region <select class="loc-region"><option value="">Anywhere</option>
+      ${Object.entries(HS.REGIONS).map(([id, r]) => `<option value="${id}">${r.label}</option>`).join("")}
+      <option value="custom">States I pick below</option></select></label></div>
+    <div class="reqs"></div>
+    <details class="more"><summary>Pick states</summary>
+      <div class="help">${crit.help}</div>
+      <div class="state-grid">${HS.STATES.map((s) => `<label><input type="checkbox" value="${s}"> ${s}</label>`).join("")}</div>
+    </details>`;
+  card.querySelector(".loc-region").addEventListener("change", (e) => {
+    const v = e.target.value;
+    if (v === "") HS.setLocation(settings, null, []);
+    else if (v !== "custom") HS.setLocation(settings, v);
+    else HS.setLocation(settings, null, part.require.states);
+    schedule();
+  });
+  card.querySelectorAll(".state-grid input").forEach((box) => box.addEventListener("change", () => {
+    const picked = [...card.querySelectorAll(".state-grid input")].filter((b) => b.checked).map((b) => b.value);
+    HS.setLocation(settings, null, picked);
+    schedule();
+  }));
+  return card;
+}
+
+/** Keep the Location card's region menu and state boxes in step with settings. */
+function updateLocationCard(crit, card, byKey) {
+  const r = crit.parts[0].require;
+  const sel = card.querySelector(".loc-region");
+  if (document.activeElement !== sel) sel.value = !HS.isActive(crit.parts[0]) ? "" : r.region || "custom";
+  card.querySelectorAll(".state-grid input").forEach((b) => { b.checked = HS.isActive(crit.parts[0]) && r.states.includes(b.value); });
+  const q = byKey[HS.reqKey(crit, 0)];
+  card.classList.toggle("off", !q);
+  card.querySelector(".state").textContent = q ? "must-have" : "anywhere";
+  card.querySelector(".state").className = `state ${q ? "require" : "ignore"}`;
+  card.querySelector(".reqs").innerHTML = q
+    ? `<div class="cut">${HS.describeRequire(crit.parts[0])}: ${r.states.join(", ")} · removes ${q.removes.toLocaleString()}</div>` : "";
+}
+
 function criterionCard(crit) {
+  if (crit.filterOnly) return locationCard(crit);
   const card = document.createElement("div");
   card.className = "crit";
   card.dataset.id = crit.id;
@@ -448,6 +499,7 @@ const failsReq = (r, key) => r.fails.includes(key) || (settings.missing === "dro
 
 /** How far a near miss is off its limit, in words ("over by 40 per 100k"). */
 function missText(part, county) {
+  if (part.mode === "set") return `in ${county.raw.state}, outside your area`;
   if (part.mode === "bool") return HS.describeRequire(part).replace("Must be: ", "needs: ");
   const v = county.raw[part.metric];
   const by = HS.missBy(part, county);
@@ -535,6 +587,10 @@ function mustLabel(q) {
 /** The inline editor for one must-have: "at most [ 300000 ] $", "[25] to [60] in", or the yes/no answer. */
 function mustEditor(q) {
   const p = q.part, r = p.require;
+  if (p.mode === "set") return `<select class="mregion">${Object.entries(HS.REGIONS)
+    .map(([id, x]) => `<option value="${id}" ${id === r.region ? "selected" : ""}>${x.label}</option>`).join("")}
+    ${r.region ? "" : `<option value="" selected>States you picked</option>`}</select>
+    <span class="hint">${r.states.join(", ")}</span>`;
   if (p.mode === "bool") return `<span>${HS.describeRequire(p)}</span>`;
   const unit = `<span class="hint">${p.unit || ""}</span>`;
   const inp = (cls, v) => `<input type="number" step="any" class="${cls}" value="${v ?? ""}" placeholder="none">`;
@@ -548,7 +604,8 @@ function mustEditor(q) {
 function renderMustHaves() {
   const el = document.getElementById("musthaves");
   const reqs = analysis.reqs;
-  const sig = reqs.map((q) => `${q.key}:${q.part.metric}:${q.part.require.min === null}:${q.part.require.max === null}`).join("|");
+  const sig = reqs.map((q) => `${q.key}:${q.part.metric}:${q.part.require.min === null}:${q.part.require.max === null}:` +
+    `${q.part.require.region}:${(q.part.require.states || []).join("")}`).join("|");
   if (sig !== mustSignature) {
     mustSignature = sig;
     el.innerHTML = reqs.length ? reqs.map((q) => `<div class="must-row" data-key="${q.key}">
@@ -572,6 +629,7 @@ function renderMustHaves() {
         });
       }
       row.querySelector(".msize")?.addEventListener("change", (e) => { q.part.metric = e.target.value; rerender(); });
+      row.querySelector(".mregion")?.addEventListener("change", (e) => { if (e.target.value) { HS.setLocation(settings, e.target.value); rerender(); } });
     });
     buildAddMust();
   }
@@ -589,6 +647,10 @@ function renderMustHaves() {
 function buildAddMust() {
   const sel = document.getElementById("add-must");
   const groups = HS.THEMES.map((t) => {
+    if (t.id === "location") {
+      return `<optgroup label="Location">${Object.entries(HS.REGIONS)
+        .map(([id, r]) => `<option value="region:${id}">In the ${r.label}</option>`).join("")}</optgroup>`;
+    }
     const opts = settings.criteria.filter((c) => c.theme === t.id).flatMap((c) => c.parts.map((p, i) =>
       HS.isActive(p) ? "" : `<option value="${c.id}:${i}">${c.parts.length > 1 ? `${c.label}: ${p.label}` : c.label}</option>`)).join("");
     return opts ? `<optgroup label="${t.label}">${opts}</optgroup>` : "";
@@ -599,6 +661,7 @@ function buildAddMust() {
 document.getElementById("add-must").addEventListener("change", (e) => {
   if (!e.target.value) return;
   const [cid, slot] = e.target.value.split(":");
+  if (cid === "region") { HS.setLocation(settings, slot); e.target.value = ""; schedule(); return; }
   const crit = critById(cid), part = crit.parts[Number(slot)];
   if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
   part.require = { ...part.require, on: true, auto: false };
@@ -614,6 +677,7 @@ function updateCards() {
   for (const crit of settings.criteria) {
     const card = document.querySelector(`.crit[data-id="${crit.id}"]`);
     if (!card) continue;
+    if (crit.filterOnly) { updateLocationCard(crit, card, byKey); continue; }
     const state = HS.state(crit);
     card.classList.toggle("off", state === "ignore");
     card.querySelector(".state").textContent = STATE_LABEL[state];
