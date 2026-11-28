@@ -19,38 +19,52 @@
 // sentence always gives the same result.
 
 (() => {
-  const STRONG = /\b(very|really|extremely|super|highly|lots of|a lot of|plenty of|tons of|loads of|must|needs?|has to|have to|required|essential|non-?negotiable|absolutely|definitely|top priority)\b/;
-  const MILD = /\b(somewhat|a bit|a little|slightly|fairly|kind of|kinda|ideally|preferably|prefer|nice to have|would be nice|bonus|if possible)\b/;
-  const IGNORE = /\b(don'?t care|do not care|doesn'?t matter|does not matter|not important|no preference)\b/;
-  const W = { strong: 10, plain: 7, mild: 6, ignore: 0 };
+  // Strength words, strongest first. "very / must" = 10 (also a must-have at the standard limit, like the
+  // slider); "important / good" = 8; plain mention = 7; "somewhat / ideally" = 6; "don't care" = 0.
+  const IGNORE = /\b(don'?t care|do not care|doesn'?t matter|does not matter|not important|no preference|whatever|indifferent|don'?t mind)\b/;
+  const STRONG = /\b(very|really|extremely|super|highly|incredibly|ultra|lots of|a lot of|plenty of|tons of|loads of|abundant|must|needs?|has to|have to|required|requirement|essential|non-?negotiable|absolutely|definitely|top priority|deal[- ]?breaker|crucial|critical|at all costs|no matter what|as (much|many|close|cheap|low|little|few|safe|quiet) as possible|the (most|best|lowest|cheapest|closest|safest)|maximum|max)\b/;
+  const HIGH = /\b(important|priority|good|great|excellent|strong|solid|reliable|plenty|high[- ]quality|top[- ]notch|lots|a must)\b/;
+  const MILD = /\b(somewhat|a bit|a little|slightly|fairly|kind of|kinda|sort of|ideally|preferably|prefer|preferred|nice to have|would be nice|bonus|if possible|maybe|a plus|not essential|optional|some)\b/;
+  const W = { strong: 10, high: 8, plain: 7, mild: 6, ignore: 0 };
 
-  // Criteria vocabulary, most specific first (a match is blanked so later patterns can't reuse it).
-  // Pseudo-ids: "taxes" = both tax criteria; "far_city" = away from cities (rural up, city off).
+  // Criteria vocabulary, most specific first (every match is blanked, so later patterns can't reuse it).
+  // Pseudo-ids: "taxes" = both tax criteria; "far_city" = away from cities (rural up, city off);
+  // "offgrid" = solar + soil + rain + rural; "age_old"/"age_young"/"rich"/"educated"/"families" set a
+  // People criterion with a direction.
   const LEX = [
-    ["property_tax", /property tax(es)?( rates?)?/],
-    ["tax", /(state )?income tax(es)?|no state tax(es)?|tax[- ]free state/],
-    ["taxes", /\b(low|lower|no|cheap) tax(es)?\b|\btax(es)?\b/],
-    ["internet", /internet|broadband|wi-?fi|fiber|work (from|at) home|remote work(ing)?|telework/],
-    ["remote", /not (too |very |so )?(remote|isolated|far out)|close to (a |the )?(small )?town|near (a |the )?(small )?town|\btowns?\b|errands|grocer(y|ies)|supermarkets?|hardware stores?|shopping/],
-    ["far_city", /(far|away) from (a |the |any |big |major )*(city|cities|metros?)|avoid(ing)? (big )?(city|cities)/],
-    ["near_city", /\b(city|cities|metros?|metropolitan|urban|downtown)\b/],
-    ["solar", /\b(sun|sunny|sunshine|sunlight|solar)\b/],
-    ["growing", /growing season|frost|long season|mild winters?|warm(er)? (climate|weather|winters?)|\bwarm\b|gardening|\bgarden\b/],
-    ["drought", /droughts?/],
-    ["rain", /\b(rain|rainfall|rainy|precipitation|moisture)\b|not (too )?dry/],
-    ["community", /homestead(ing|er)?s? community|small farms|farming community|like[- ]minded|other homesteaders/],
-    ["soil", /\bsoils?\b|fertile|farmland|farming|good land|\bcrops?\b|cropland|agricultur\w*/],
-    ["terrain", /\bflat\b|terrain|\bhills?\b|hilly|rolling|slopes?|gentle land/],
-    ["migration", /population growth|growing population|in-?migration|overcrowd(ed|ing)|not (growing|booming) (too )?fast|stable population|boom ?towns?/],
-    ["cost", /\b(cheap|cheaper|cheapest|affordable|inexpensive|low[- ]cost|cost of living|budget)( land| homes?| houses?| property)?\b|(median )?\b(home|house|housing|land)s? ?(prices?|values?|costs?)?\b|real estate/],
-    ["healthcare", /doctors?|health ?care|hospitals?|medical|clinics?/],
-    ["hazard", /hazards?|disasters?|floods?|flooding|hurricanes?|tornado(es)?|wildfires?|earthquakes?/],
-    ["crime", /crime|\bsafe\b(?! from)|safety|dangerous|violence/],
-    ["air", /air quality|clean air|pollution|smog|fresh air/],
-    ["water", /drinking water|water quality|clean water|safe water|tap water/],
-    ["rural", /\brural\b|countryside|country living|\bremote\b|isolated|privacy|\bprivate\b|secluded|seclusion|\bquiet\b|peaceful|few (people|neighbors)|low (population )?density|not crowded|off the beaten path|wilderness|elbow room|acreage|spread out/],
-    ["children", /famil(y|ies)|\bkids\b|children|schools?/],
+    ["property_tax", /property tax(es)?( rates?| bills?)?|real estate tax(es)?|millage( rates?)?|tax(es)? on (homes?|property|land)/],
+    ["tax", /(state )?income tax(es)?|no state tax(es)?|tax[- ]free states?|no income tax|state tax(es)?/],
+    ["taxes", /\b(low|lower|lowest|no|cheap|minimal) tax(es)?\b|\btax(es)?\b|tax burden|tax friendly/],
+    ["internet", /internet|broadband|wi-?fi|fiber|fibre|high[- ]speed|starlink|cell(ular|phone)? (service|signal|coverage|reception)|phone (service|signal)|work (from|at) home|remote work(ing|er|ers)?|telework\w*|telecommut\w*|connectivity|stay(ing)? connected|online|streaming|zoom calls?/],
+    ["community", /homestead(ing|er)?s? community|small farms|farming community|farm community|agricultural community|rural community|like[- ]minded( people| neighbors| folks)?|other homesteaders|farmers'? markets?|amish|mennonite|co-?ops?|neighbors who farm|self[- ]sufficient neighbors/],
+    ["offgrid", /off[- ]?the[- ]?grid|off[- ]grid|self[- ]sufficien\w*|self[- ]reliant|homestead(ing|er)?s?|live off the land|grow (all )?(my|our) own food/],
+    ["remote", /not (too |very |so |that )?(remote|isolated|far out|cut off)|close to (a |the )?(small )?towns?|near (a |the )?(small )?towns?|\btowns?\b|errands|grocer(y|ies)|supermarkets?|hardware stores?|feed stores?|shopping|walmart|amenities|supplies|restaurants?|gas stations?|services nearby|post office/],
+    ["far_city", /(far|away) from (a |the |any |big |major |large )*(city|cities|metros?|urban areas?|crowds|civilization|people)|avoid(ing)? (big |the )?(city|cities|crowds)|no (big )?cit(y|ies)( nearby)?|not near (a |any )?(big )?cit(y|ies)|middle of nowhere|get away from it all/],
+    ["near_city", /\b(city|cities|metros?|metropolitan|urban|downtown|suburbs?|suburban|commut\w*|jobs?|employment|work in town|nightlife|culture|museums?|entertainment)\b/],
+    ["solar", /\b(sun|suns|sunny|sunshine|sunlight|solar|panels?|photovoltaic|pv|bright|clear skies|lots of light)\b/],
+    ["growing", /growing season|frost|long season|mild (winters?|climate|weather)|warm(er)? (climate|weather|winters?)|\bwarm\b|gardening|\bgardens?\b|grow(ing)? (my |our |your )?(own )?(food|vegetables|veggies|fruit)|vegetables|veggies|orchards?|fruit trees|year[- ]round growing|short winters?|not too cold|no (harsh|cold|long|brutal) winters?|tropical|subtropical|southern climate/],
+    ["drought", /droughts?|dry spells?|water shortages?|water security|reliable water|water scarcity|wildfire smoke/],
+    ["rain", /\b(rain|rains|rainfall|rainy|precipitation|moisture|green|lush|humid|wet)\b|not (too )?dry|well[- ]watered|water for (crops|gardens?|livestock)|enough water|plenty of water/],
+    ["soil", /\bsoils?\b|fertile|farmland|farming|\bfarms?\b|good land|\bcrops?\b|cropland|agricultur\w*|arable|tillable|pastures?|grazing|livestock|cattle|cows?|goats?|chickens?|horses?|ranch(ing|es)?|\bhay\b|topsoil|\bdirt\b|loam|productive land|grain/],
+    ["terrain", /\bflat\b|level (land|ground)|terrain|\bhills?\b|hilly|rolling|slopes?|gentle|mountains?|mountainous|valleys?|steep|buildable|not steep|views?/],
+    ["migration", /population growth|growing population|in-?migration|out-?migration|\bmigration\b|overcrowd(ed|ing)|not (growing|booming|changing) (too )?fast|stable (population|community|town)|boom ?towns?|newcomers|transplants|gentrif\w*|not (getting )?(crowded|overrun|developed)|sprawl|over-?development|developers|slow(er)? growth|low growth|not growing|stays? the same|hasn'?t changed|influx/],
+    ["cost", /\b(cheap|cheaper|cheapest|affordable|inexpensive|low[- ]cost( of living)?|cost of living|budget|bargain|deals?|reasonabl[ey]( priced)?|low prices?|underpriced|good value)( land| homes?| houses?| property| acreage)?\b|(median |average )?\b(home|house|housing|land|property|acreage)s? (prices?|values?|costs?)\b|real estate|mortgage|rent\b/],
+    ["healthcare", /doctors?|health ?care|hospitals?|medical|clinics?|physicians?|nurses?|urgent care|emergency room|\ber\b|dentists?|pharmac(y|ies)|specialists?/],
+    ["hazard", /hazards?|disasters?|floods?|flooding|flood ?plains?|hurricanes?|tornado(es)?|wildfires?|\bfires?\b|earthquakes?|\bstorms?\b|severe weather|natural disasters?|climate risk|\bhail\b|blizzards?|landslides?|insurance/],
+    ["crime", /crime|\bsafe\b(?! from)|safety|dangerous|violence|violent|theft|burglar\w*|break[- ]ins?|\bpolice\b|\bsecure\b|feel safe|drugs?/],
+    ["air", /air quality|clean air|pollution|polluted|smog|fresh air|breathe|\bsmoke\b|\bhaze\b|industr(y|ial)|factories|pm2\.?5/],
+    ["water", /drinking water|water quality|clean water|safe water|tap water|well water|good water|contaminat\w*|\bwells?\b/],
+    ["rural", /\brural\b|countryside|country living|the country\b|\bremote\b|isolated|privacy|\bprivate\b|secluded|seclusion|\bquiet\b|peace and quiet|peaceful|tranquil|serene|calm|few (people|neighbors)|no neighbors|low (population )?density|sparse(ly populated)?|not crowded|uncrowded|off the beaten path|wilderness|elbow room|acreage|\bacres?\b|spread out|wide open|open space|land to roam|\bnature\b|away from it all|solitude|dark skies|stars|small[- ]town feel|wildlife|woods|forest/],
+    ["age_old", /retire(e|es|ment|d)?|older (people|crowd|community|folks|residents|population)|seniors?/],
+    ["age_young", /young (people|crowd|community|professionals|population|residents|adults)|younger/],
+    ["families", /famil(y|ies)|\bkids\b|children|schools?/],
+    ["rich", /wealthy|affluent|well[- ]off|prosperous|high[- ]income|good (jobs|economy)/],
+    ["educated", /educated|education|college|degrees?|universit(y|ies)/],
   ];
+
+  // People words set a demographic criterion with an explicit direction (they're off by default).
+  const PEOPLE = { age_old: ["age", "higher"], age_young: ["age", "lower"], families: ["children", "higher"],
+    rich: ["income", "higher"], educated: ["education", "higher"] };
 
   const REGION_WORDS = [
     ["pacific_nw", /pacific northwest|\bpnw\b|\bnorthwest\b/],
@@ -92,7 +106,11 @@
     "could should so there thing things access quality small big large major minutes minute hour hours mins min hr hrs " +
     "mile miles out from able go going will just only fairly pretty kind sort type types lots of tons loads ideally " +
     "something anywhere everywhere state states also yet still even all any many few etc ok okay think need needs must " +
-    "has have having fast quick land speed reliable acre acres per excluding except outside other than but").split(/\s+/));
+    "has have having fast quick land speed reliable acre acres per excluding except outside other than but " +
+    "home homes house houses housing median average price prices value property properties buy buying build building " +
+    "lot lots plot plots parcel parcels feel vibe kind life lifestyle raise raising family's want somewhere " +
+    "access good great nice decent ok okay plenty enough lots tons little bit sure community young old short long " +
+    "close nearby within distance drive driving reach easy quick weather climate land's").split(/\s+/));
 
   const CLAUSE_SPLIT = /,(?!\d{3})|;|\.(?!\d)|\band\b|\bbut\b|\bthat\b|\bwhich\b|\bwhere\b|\bwith\b|\bplus\b|\balso\b/;
 
@@ -139,10 +157,14 @@
 
   const blank = (s, a, b) => s.slice(0, a) + " ".repeat(b - a) + s.slice(b);
 
-  /** The user's own words around a match (up to 3 words before it), for the chip label. */
-  function snippet(raw, start, end) {
-    const before = raw.slice(0, start).trim().split(/\s+/).filter(Boolean).slice(-4).join(" ");
-    return `${before} ${raw.slice(start, end).trim()}`.trim().replace(/\s+/g, " ");
+  /**
+   * The user's own words around a match, for the chip label: up to 4 words before it, stopping at
+   * anything another match already used (`cur` has those blanked) so labels don't borrow words.
+   */
+  function snippet(raw, start, end, cur = raw) {
+    const words = cur.slice(0, start).split(/(\s{2,})/);   // a run of 2+ spaces marks a blanked match
+    const tail = words[words.length - 1].trim().split(/\s+/).filter(Boolean).slice(-4).join(" ");
+    return `${tail} ${raw.slice(start, end).trim()}`.trim().replace(/\s+/g, " ");
   }
 
   /**
@@ -160,7 +182,10 @@
     for (let clause of lower.split(CLAUSE_SPLIT)) {
       if (!clause.trim()) continue;
       const raw = clause, original = clause.trim();
-      const strength = IGNORE.test(clause) ? "ignore" : STRONG.test(clause) ? "strong" : MILD.test(clause) ? "mild" : "plain";
+      // "not a lot of newcomers" / "not too many people" is a preference, not an intensifier.
+      const forStrength = clause.replace(/\bnot (a lot of|lots of|many|much|too( much| many)?|that|very|so)\b/g, " ");
+      const strength = IGNORE.test(clause) ? "ignore" : STRONG.test(forStrength) ? "strong" : MILD.test(forStrength) ? "mild"
+        : HIGH.test(forStrength) ? "high" : "plain";
 
       // 1. Places: find regions and state names (blanking each so "west virginia" can't also be
       //    "virginia"), then read them in sentence order. "not in / outside / except / anywhere but"
@@ -200,7 +225,7 @@
       for (const [id, re] of LEX) {
         const all = [...clause.matchAll(new RegExp(re.source, "g"))];
         if (!all.length) continue;
-        found.push({ id, text: snippet(raw, all[0].index, all[0].index + all[0][0].length) });
+        found.push({ id, text: snippet(raw, all[0].index, all[0].index + all[0][0].length, clause) });
         for (const m of all) clause = blank(clause, m.index, m.index + m[0].length);
       }
 
@@ -238,13 +263,21 @@
           actions.push({ kind: "weight", crit: "property_tax", weight: w, phrase }, { kind: "weight", crit: "tax", weight: Math.min(w, 9), phrase });
         } else if (f.id === "far_city") {
           actions.push({ kind: "weight", crit: "near_city", weight: 0, phrase }, { kind: "weight", crit: "rural", weight: Math.max(w, 7), phrase });
+        } else if (f.id === "offgrid") {
+          // Off-grid living leans on sun for power, soil and rain for food, and room to do it.
+          const v = Math.min(w, 8);
+          for (const c of ["solar", "soil", "rain", "rural"]) actions.push({ kind: "weight", crit: c, weight: v, phrase });
+        } else if (PEOPLE[f.id]) {
+          const [crit, mode] = PEOPLE[f.id];
+          actions.push({ kind: "weight", crit, weight: Math.min(w, 8), mode, phrase });
         } else {
           actions.push({ kind: "weight", crit: f.id, weight: w, metric: f.id === "near_city" ? size : null, phrase });
         }
       }
 
       // 6. Whatever meaningful words are left: report them rather than guess.
-      const leftover = clause.replace(STRONG, " ").replace(MILD, " ").replace(IGNORE, " ")
+      const leftover = clause.replace(new RegExp(STRONG.source, "g"), " ").replace(new RegExp(MILD.source, "g"), " ")
+        .replace(new RegExp(HIGH.source, "g"), " ").replace(new RegExp(IGNORE.source, "g"), " ")
         .split(/[^a-z0-9']+/).filter((w) => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w));
       if (leftover.length) unmatched.push(leftover.join(" "));
     }
@@ -276,18 +309,24 @@
     const merged = [];
     for (const a of actions) {
       const prev = a.kind === "weight" && merged.find((m) => m.kind === "weight" && m.crit === a.crit);
-      if (prev) { prev.phrase += `, ${a.phrase}`; prev.weight = a.weight === 0 || prev.weight === 0 ? 0 : Math.max(prev.weight, a.weight); }
+      if (prev) {
+        prev.phrase += `, ${a.phrase}`;
+        prev.weight = a.weight === 0 || prev.weight === 0 ? 0 : Math.max(prev.weight, a.weight);
+        prev.mode = prev.mode || a.mode;
+      }
       else merged.push({ ...a });
     }
     for (const a of merged) {
       if (a.kind === "weight") {
         const c = crit(a.crit);
         if (a.metric) c.parts[0].metric = a.metric;
+        if (a.mode) c.parts[0].mode = a.mode;
         HS.setWeight(c, a.weight);
         const slot = HS.mustSlot(c);
         const size = c.parts[0].sizeOptions ? ` (${c.parts[0].sizeOptions[c.parts[0].metric]} city)` : "";
+        const dir = a.mode ? ` (${a.mode === "higher" ? "more" : "less"} is better)` : "";
         chips.push({ phrase: a.phrase, text: a.weight === 0 ? `${c.label}: ignored`
-          : `${c.label}${size}: nice to have ${a.weight}` + (a.weight >= HS.MUST_AT && slot >= 0 ? `, must-have: ${HS.describeRequire(c.parts[slot])}` : "") });
+          : `${c.label}${size}${dir}: nice to have ${a.weight}` + (a.weight >= HS.MUST_AT && slot >= 0 ? `, must-have: ${HS.describeRequire(c.parts[slot])}` : "") });
       } else if (a.kind === "limit") {
         const c = crit(a.crit), part = c.parts[a.slot];
         if (a.metric) part.metric = a.metric;
@@ -296,6 +335,14 @@
         chips.push({ phrase: a.phrase, text: `must-have: ${HS.describeRequire(part)}${size}` });
       }
     }
-    return { settings: s, chips };
+    // One phrase that set several criteria the same way (e.g. "off-grid") becomes one chip.
+    const chipList = [];
+    for (const c of chips) {
+      const m = c.text.match(/^(.*): (nice to have \d+)$/);
+      const prev = m && chipList.find((x) => x.phrase === c.phrase && x.tail === m[2]);
+      if (prev) prev.text = prev.text.replace(/: nice to have \d+$/, `, ${m[1]}: ${m[2]}`);
+      else chipList.push({ ...c, tail: m ? m[2] : null });
+    }
+    return { settings: s, chips: chipList.map(({ phrase, text }) => ({ phrase, text })) };
   };
 })();

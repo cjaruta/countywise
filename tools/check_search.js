@@ -49,7 +49,21 @@ const CASES = [
   ["the South, not in Florida", (r) => r.states().length === 16 && !r.states().includes("FL")],
   ["near a small city", (r) => r.metric("near_city") === "drive_min_50k" && r.weight("near_city") === 7],
   ["good soil, long growing season, safe from floods", (r) =>
-    r.weight("soil") === 7 && r.weight("growing") === 7 && r.weight("hazard") === 7 && r.weight("crime") !== 7],
+    r.weight("soil") === 8 && r.weight("growing") === 7 && r.weight("hazard") === 7 && r.weight("crime") !== 7],
+  // Dictionary expansion
+  ["low migration", (r) => r.weight("migration") === 7],
+  ["not a lot of newcomers", (r) => r.weight("migration") === 7 && !r.req("migration")],
+  ["great cell service", (r) => r.weight("internet") === 8],
+  ["off-grid homestead", (r) => ["solar", "soil", "rain", "rural"].every((id) => r.weight(id) === 7)],
+  ["pasture for cattle", (r) => r.weight("soil") === 7],
+  ["low cost of living near a hospital", (r) => r.weight("cost") === 7 && r.weight("healthcare") === 7],
+  ["flat land with good well water", (r) => r.weight("terrain") === 7 && r.weight("water") === 8 && r.weight("cost") !== 7],
+  ["away from it all with dark skies", (r) => r.weight("rural") === 7 && r.unmatched.length === 0],
+  ["short commute to jobs", (r) => r.weight("near_city") === 7 && r.unmatched.length === 0],
+  ["retirement community", (r) => r.weight("age") === 7 && r.unmatched.length === 0],
+  ["young families with good schools", (r) => r.weight("children") === 8 && r.unmatched.length === 0],
+  ["important to have doctors nearby", (r) => r.weight("healthcare") === 8],
+  ["peace and quiet, no hurricanes", (r) => r.weight("rural") === 7 && r.weight("hazard") === 7],
   ["close to an airport", (r) => r.unmatched.join(" ").includes("airport")],
 ];
 
