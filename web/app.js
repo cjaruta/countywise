@@ -93,7 +93,8 @@ function divergingBreaks(values) {
 }
 
 map.on("load", async () => {
-  const metrics = await fetch("data/metrics.json").then((r) => r.json());
+  // no-cache: re-check with the server each load, so new pipeline exports always show up.
+  const metrics = await fetch("data/metrics.json", { cache: "no-cache" }).then((r) => r.json());
   counties = metrics.counties;
   for (const [g, c] of Object.entries(counties)) {
     names[g] = c.name;
