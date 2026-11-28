@@ -467,8 +467,29 @@ function criterionCard(crit) {
   return card;
 }
 
+/** Always-visible line at the top: how many counties match, the best one, and a link to the Top 25. */
+function renderResultsBar() {
+  const el = document.getElementById("results-bar");
+  const best = Object.entries(results).filter(([, r]) => r.passes && r.total !== null).sort((a, b) => b[1].total - a[1].total);
+  const n = best.length, all = Object.keys(results).length;
+  el.innerHTML = n
+    ? `<b>${n.toLocaleString()}</b> of ${all.toLocaleString()} counties match · Best: <a href="#" class="rb-best">${names[best[0][0]]}</a>
+       (${Math.round(best[0][1].total)}) · <a href="#" class="rb-top">see Top 25</a>`
+    : `<b>No counties match.</b> Loosen a must-have below.`;
+  el.querySelector(".rb-best")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    map.fitBounds(bboxes[best[0][0]], { padding: 120, maxZoom: 7.5 });
+    select(best[0][0]);
+  });
+  el.querySelector(".rb-top")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    document.querySelector('.tab[data-tab="top"]').click();
+  });
+}
+
 /** "N of 3,109 counties meet your requirements" above the criteria. */
 function renderRemaining() {
+  renderResultsBar();
   const all = Object.values(results);
   const left = all.filter((r) => r.passes && r.total !== null).length;
   const nReq = analysis.reqs.length;
@@ -637,32 +658,81 @@ function renderMustHaves() {
   }
 }
 
-/** "+ Add a must-have": every measurement not already a must-have, grouped by theme. */
-function buildAddMust() {
-  const sel = document.getElementById("add-must");
-  const groups = HS.THEMES.map((t) => {
-    if (t.id === "location") {
-      return `<optgroup label="Location">${Object.entries(HS.REGIONS)
-        .map(([id, r]) => `<option value="region:${id}">In the ${r.label}</option>`).join("")}</optgroup>`;
-    }
-    const opts = settings.criteria.filter((c) => c.theme === t.id).flatMap((c) => c.parts.map((p, i) =>
-      HS.isActive(p) ? "" : `<option value="${c.id}:${i}">${c.parts.length > 1 ? `${c.label}: ${p.label}` : c.label}</option>`)).join("");
-    return opts ? `<optgroup label="${t.label}">${opts}</optgroup>` : "";
-  }).join("");
-  sel.innerHTML = `<option value="">+ Add a must-have...</option>${groups}`;
+/**
+ * "+ Add a must-have": a type-to-filter list. Each option says exactly what it will add
+ * ("Median home value at most $300,000"), so the limit is clear before clicking; it can be
+ * edited in the Must-haves box afterwards.
+ */
+function addOptions() {
+  const opts = Object.entries(HS.REGIONS).map(([id, r]) => ({
+    key: `region:${id}`, theme: "Location", text: `In the ${r.label}`, words: `location region state ${r.label} ${r.states.join(" ")}`,
+  }));
+  for (const c of settings.criteria) {
+    if (c.filterOnly) continue;
+    const theme = HS.THEMES.find((t) => t.id === c.theme).label;
+    c.parts.forEach((p, i) => {
+      if (HS.isActive(p)) return;
+      const limits = p.mode === "bool" || p.require.min !== null || p.require.max !== null ? {} : startingLimit(p);
+      const preview = { ...p, require: { ...p.require, ...limits } };
+      opts.push({ key: `${c.id}:${i}`, theme, text: HS.describeRequire(preview),
+        words: `${theme} ${c.label} ${p.label} ${HS.KEYWORDS[c.id] || ""}`.toLowerCase() });
+    });
+  }
+  return opts;
 }
 
-document.getElementById("add-must").addEventListener("change", (e) => {
-  if (!e.target.value) return;
-  const [cid, slot] = e.target.value.split(":");
-  if (cid === "region") { HS.setLocation(settings, slot); e.target.value = ""; schedule(); return; }
-  const crit = critById(cid), part = crit.parts[Number(slot)];
-  if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
-  part.require = { ...part.require, on: true, auto: false };
-  e.target.value = "";
-  rerenderParts(crit);
+function renderAddList() {
+  const q = document.getElementById("add-must-q").value.trim().toLowerCase();
+  const list = document.getElementById("add-must-list");
+  const words = q.split(/\s+/).filter(Boolean);
+  // Every typed word must start a word in the option ("rain" finds rainfall, not terrain).
+  const starts = (hay, w) => hay.split(/[^a-z0-9.$]+/).some((x) => x.startsWith(w));
+  const hits = addOptions().filter((o) => words.every((w) => starts(`${o.text} ${o.words}`.toLowerCase(), w)));
+  let lastTheme = "";
+  list.innerHTML = hits.length ? hits.map((o) => {
+    const head = o.theme !== lastTheme ? `<div class="add-theme">${o.theme}</div>` : "";
+    lastTheme = o.theme;
+    return `${head}<button type="button" class="add-opt" data-key="${o.key}">${o.text}</button>`;
+  }).join("") : `<div class="hint">Nothing matches "${q}". Try: price, rain, frost, city, town, internet, doctors, crime, a region.</div>`;
+  list.hidden = false;
+  list.querySelectorAll(".add-opt").forEach((b) => b.addEventListener("mousedown", (e) => {
+    e.preventDefault();   // keep focus so the list doesn't close before the click lands
+    addMust(b.dataset.key);
+  }));
+}
+
+function addMust(key) {
+  const [cid, slot] = key.split(":");
+  if (cid === "region") HS.setLocation(settings, slot);
+  else {
+    const crit = critById(cid), part = crit.parts[Number(slot)];
+    if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
+    part.require = { ...part.require, on: true, auto: false };
+    rerenderParts(crit);
+  }
+  const box = document.getElementById("add-must-q");
+  box.value = "";
+  box.blur();
+  document.getElementById("add-must-list").hidden = true;
   schedule();
-});
+}
+
+function buildAddMust() { /* options are built fresh each time the list opens */ }
+
+{
+  const box = document.getElementById("add-must-q");
+  box.addEventListener("focus", renderAddList);
+  box.addEventListener("input", renderAddList);
+  box.addEventListener("blur", () => { document.getElementById("add-must-list").hidden = true; });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") box.blur();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = document.querySelector("#add-must-list .add-opt");
+      if (first) addMust(first.dataset.key);
+    }
+  });
+}
 
 function updateCards() {
   updateInfoButtons();

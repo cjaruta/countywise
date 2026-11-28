@@ -20,6 +20,7 @@
     </nav>
 
     <section id="tab-scoring" class="tab-body">
+      <div id="results-bar" class="results-bar" aria-live="polite"></div>
       <form id="search" class="search" role="search">
         <label for="search-text" class="search-lbl">Describe what you want</label>
         <div class="search-row">
@@ -32,29 +33,35 @@
       <div class="presets"><span class="lbl">Or start from</span><span id="presets"></span></div>
       <p id="preset-blurb" class="hint"></p>
       <section class="must-box">
-        <h2>Must-haves</h2>
-        <p class="hint">Non-negotiables. Any county that fails one is removed (gray on the map).</p>
+        <h2>Must-haves <span class="hint">dealbreakers: counties that fail one are removed</span></h2>
         <div id="musthaves"></div>
-        <select id="add-must" aria-label="Add a must-have"></select>
-        <label class="hint missing-row">No data for a must-have: <select id="missing">
-          <option value="drop">remove the county</option>
-          <option value="keep">keep the county (flagged)</option>
-        </select></label>
+        <div class="add-must">
+          <input id="add-must-q" type="search" autocomplete="off" aria-label="Add a must-have"
+            placeholder="+ Add a must-have (type: price, rain, city, crime, a state...)">
+          <div id="add-must-list" class="add-list" hidden></div>
+        </div>
       </section>
-      <div class="modebar">
-        <label>Colors <select id="color-scale">
+      <p id="remaining" class="remaining"></p>
+      <div id="cutting"></div>
+      <h2 class="nice-head">What matters most <span class="hint">ranks the counties that are left</span></h2>
+      <p class="hint">For each criterion pick <b>Off, Low, Med, High</b>, or <b>Must</b> (which also adds it to
+        Must-haves). Open a theme to see its criteria.</p>
+      <div id="criteria"></div>
+      <details class="advanced">
+        <summary>Advanced settings</summary>
+        <label>Map colors <select id="color-scale">
           <option value="relative">Relative (5 equal groups)</option>
           <option value="absolute">Absolute (fixed 0-100)</option>
         </select></label>
-        <label>Highlight top <input id="top-n" type="number" min="0" step="5" value="0"> <span class="hint">(0 = all)</span></label>
-      </div>
-      <p id="remaining" class="remaining"></p>
-      <div id="cutting"></div>
-      <h2 class="nice-head">Nice to haves</h2>
-      <p class="hint">These only <b>rank</b> the counties that are left; they never remove any. Each step on a slider
-        doubles its pull. Sliding one to <b>10</b> also makes it a must-have at its standard limit.</p>
-      <div class="modebar"><span></span><button id="reset" class="small">Reset to defaults</button></div>
-      <div id="criteria"></div>
+        <label>Highlight only the top <input id="top-n" type="number" min="0" step="5" value="0"> counties <span class="hint">(0 = all)</span></label>
+        <label>No data for a must-have <select id="missing">
+          <option value="drop">remove the county</option>
+          <option value="keep">keep the county (flagged)</option>
+        </select></label>
+        <p class="hint">Exact 0-10 weights, which way is better, ideal-range curves, and limits are under
+          "details" on each criterion.</p>
+        <button id="reset" class="small">Reset everything to defaults</button>
+      </details>
     </section>
 
     <section id="tab-top" class="tab-body" hidden>

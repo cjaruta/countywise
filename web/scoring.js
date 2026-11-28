@@ -547,6 +547,22 @@ HS.directionOptions = (part) => (part.mode === "bool"
   ? [["false", "Better without it"], ["true", "Better with it"]]
   : [["higher", "More is better"], ["lower", "Less is better"], ["band", "Ideal range"]]);
 
+// Words people type when looking for a criterion in "+ Add a must-have" (matched at word starts).
+HS.KEYWORDS = {
+  solar: "sun sunny sunshine solar light winter", growing: "growing season frost freeze garden warm days",
+  rain: "rain rainfall precipitation wet water inches", drought: "drought dry",
+  soil: "soil farmland farming crops fertile prime pasture", terrain: "terrain flat slope hills relief mountains steep",
+  cost: "price prices cost cheap afford affordable home house housing land farmland acre value money",
+  property_tax: "property tax taxes rate", tax: "income tax taxes state",
+  rural: "rural density people crowded quiet private remote country", remote: "town errands groceries drive minutes stores",
+  migration: "migration growth population newcomers change", community: "community farms homestead neighbors",
+  near_city: "city cities metro urban drive minutes commute airport", internet: "internet broadband wifi fiber online",
+  healthcare: "doctors doctor health healthcare hospital medical", crime: "crime safe safety violent theft",
+  hazard: "hazard disaster flood hurricane tornado fire wildfire storm", air: "air pollution smog pm2.5",
+  water: "water drinking violation well", age: "age old young retire retirees", income: "income money wealthy",
+  education: "education college degree", children: "children kids families schools",
+};
+
 // ---------- importance levels (the Off / Low / Med / High / Must buttons) ----------
 
 HS.LEVELS = [["off", "Off", 0], ["low", "Low", 3], ["med", "Med", 5], ["high", "High", 8], ["must", "Must", 10]];

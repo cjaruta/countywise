@@ -263,3 +263,20 @@ svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .theme-levels .lbl { color: var(--muted); }
 .theme-levels .share { width: 70px; text-align: right; color: var(--muted); font-size: 11px; }
 .theme.all-off .theme-bar { opacity: 0.75; }
+
+/* UI cleanup part 2: results bar, add box, advanced */
+.results-bar { position: sticky; top: -8px; z-index: 3; background: #1f3d22; color: #fff; font-size: 13px;
+  padding: 7px 10px; margin: -8px -14px 8px; }
+.results-bar a { color: #cfe8d1; }
+.must-box h2 .hint, .nice-head .hint { font-weight: 400; margin-left: 4px; }
+.add-must { position: relative; margin-top: 6px; }
+.add-must input { width: 100%; font-size: 13px; padding: 6px 8px; border: 1px dashed #b98a4a; border-radius: 6px; background: #fff; }
+.add-list { position: absolute; left: 0; right: 0; top: 100%; z-index: 5; max-height: 320px; overflow-y: auto;
+  background: #fff; border: 1px solid #ccc; border-radius: 6px; box-shadow: 0 6px 16px rgba(0,0,0,.15); padding: 4px; }
+.add-theme { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; margin: 6px 4px 2px; }
+.add-opt { display: block; width: 100%; text-align: left; border: none; background: none; padding: 5px 6px; font-size: 13px; border-radius: 4px; }
+.add-opt:hover { background: #fdf3e4; }
+.advanced { margin: 14px 0 4px; border-top: 1px solid var(--border); padding-top: 8px; font-size: 13px; }
+.advanced summary { cursor: pointer; color: var(--muted); }
+.advanced label { display: block; margin: 6px 0; }
+.advanced input[type=number] { width: 56px; }
