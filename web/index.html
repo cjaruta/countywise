@@ -20,7 +20,16 @@
     </nav>
 
     <section id="tab-scoring" class="tab-body">
-      <div class="presets"><span class="lbl">Start from</span><span id="presets"></span></div>
+      <form id="search" class="search" role="search">
+        <label for="search-text" class="search-lbl">Describe what you want</label>
+        <div class="search-row">
+          <input id="search-text" type="search" autocomplete="off"
+            placeholder="e.g. East Coast, very close to a city, lots of sun, very low property tax">
+          <button type="submit">Search</button>
+        </div>
+        <div id="understood"></div>
+      </form>
+      <div class="presets"><span class="lbl">Or start from</span><span id="presets"></span></div>
       <p id="preset-blurb" class="hint"></p>
       <section class="must-box">
         <h2>Must-haves</h2>
@@ -103,6 +112,7 @@
   <script src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js"></script>
   <script src="https://unpkg.com/pmtiles@3.2.1/dist/pmtiles.js"></script>
   <script src="scoring.js"></script>
+  <script src="parse.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

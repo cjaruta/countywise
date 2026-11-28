@@ -1,0 +1,288 @@
+// Homestead Scout: "describe what you want" search.
+//
+// Turns a short sentence into settings changes, entirely in the browser: no AI
+// service, no download, works on a phone. It is a phrase matcher, not a language
+// model, so it is predictable and honest: every change it makes is listed as a
+// chip the user can undo, and words it didn't recognize are reported, not guessed.
+//
+// How it reads "a county on the East Coast that is very close to a city, gets a
+// lot of sun for solar, and has a very low property tax rate":
+//   1. Split into clauses at commas, "and", "that", "with", ... so strength words
+//      apply to their own clause ("very close", "a lot of sun").
+//   2. In each clause find, in this order: places (regions, states, exclusions),
+//      numbers with units ("under $300k", "within 45 minutes"), then criteria by
+//      vocabulary. Each match is blanked out so it can't match twice.
+//   3. Strength: "very / a lot of / must / need" -> 10 (which also makes it a
+//      must-have at its standard limit, like the slider); "somewhat / ideally" -> 6;
+//      plain -> 7; "don't care about" -> 0.
+// HS.applyQuery then starts from Balanced and applies the actions, so the same
+// sentence always gives the same result.
+
+(() => {
+  const STRONG = /\b(very|really|extremely|super|highly|lots of|a lot of|plenty of|tons of|loads of|must|needs?|has to|have to|required|essential|non-?negotiable|absolutely|definitely|top priority)\b/;
+  const MILD = /\b(somewhat|a bit|a little|slightly|fairly|kind of|kinda|ideally|preferably|prefer|nice to have|would be nice|bonus|if possible)\b/;
+  const IGNORE = /\b(don'?t care|do not care|doesn'?t matter|does not matter|not important|no preference)\b/;
+  const W = { strong: 10, plain: 7, mild: 6, ignore: 0 };
+
+  // Criteria vocabulary, most specific first (a match is blanked so later patterns can't reuse it).
+  // Pseudo-ids: "taxes" = both tax criteria; "far_city" = away from cities (rural up, city off).
+  const LEX = [
+    ["property_tax", /property tax(es)?( rates?)?/],
+    ["tax", /(state )?income tax(es)?|no state tax(es)?|tax[- ]free state/],
+    ["taxes", /\b(low|lower|no|cheap) tax(es)?\b|\btax(es)?\b/],
+    ["internet", /internet|broadband|wi-?fi|fiber|work (from|at) home|remote work(ing)?|telework/],
+    ["remote", /not (too |very |so )?(remote|isolated|far out)|close to (a |the )?(small )?town|near (a |the )?(small )?town|\btowns?\b|errands|grocer(y|ies)|supermarkets?|hardware stores?|shopping/],
+    ["far_city", /(far|away) from (a |the |any |big |major )*(city|cities|metros?)|avoid(ing)? (big )?(city|cities)/],
+    ["near_city", /\b(city|cities|metros?|metropolitan|urban|downtown)\b/],
+    ["solar", /\b(sun|sunny|sunshine|sunlight|solar)\b/],
+    ["growing", /growing season|frost|long season|mild winters?|warm(er)? (climate|weather|winters?)|\bwarm\b|gardening|\bgarden\b/],
+    ["drought", /droughts?/],
+    ["rain", /\b(rain|rainfall|rainy|precipitation|moisture)\b|not (too )?dry/],
+    ["community", /homestead(ing|er)?s? community|small farms|farming community|like[- ]minded|other homesteaders/],
+    ["soil", /\bsoils?\b|fertile|farmland|farming|good land|\bcrops?\b|cropland|agricultur\w*/],
+    ["terrain", /\bflat\b|terrain|\bhills?\b|hilly|rolling|slopes?|gentle land/],
+    ["migration", /population growth|growing population|in-?migration|overcrowd(ed|ing)|not (growing|booming) (too )?fast|stable population|boom ?towns?/],
+    ["cost", /\b(cheap|cheaper|cheapest|affordable|inexpensive|low[- ]cost|cost of living|budget)( land| homes?| houses?| property)?\b|(median )?\b(home|house|housing|land)s? ?(prices?|values?|costs?)?\b|real estate/],
+    ["healthcare", /doctors?|health ?care|hospitals?|medical|clinics?/],
+    ["hazard", /hazards?|disasters?|floods?|flooding|hurricanes?|tornado(es)?|wildfires?|earthquakes?/],
+    ["crime", /crime|\bsafe\b(?! from)|safety|dangerous|violence/],
+    ["air", /air quality|clean air|pollution|smog|fresh air/],
+    ["water", /drinking water|water quality|clean water|safe water|tap water/],
+    ["rural", /\brural\b|countryside|country living|\bremote\b|isolated|privacy|\bprivate\b|secluded|seclusion|\bquiet\b|peaceful|few (people|neighbors)|low (population )?density|not crowded|off the beaten path|wilderness|elbow room|acreage|spread out/],
+    ["children", /famil(y|ies)|\bkids\b|children|schools?/],
+  ];
+
+  const REGION_WORDS = [
+    ["pacific_nw", /pacific northwest|\bpnw\b|\bnorthwest\b/],
+    ["east_coast", /east(ern)? coast|eastern seaboard|atlantic coast|back east/],
+    ["west_coast", /west coast|pacific coast/],
+    ["new_england", /new england/],
+    ["mid_atlantic", /mid[- ]?atlantic/],
+    ["northeast", /\bnorth ?east(ern)?\b/],
+    ["southeast", /\bsouth ?east(ern)?\b/],
+    ["gulf_coast", /\bgulf( coast)?\b/],
+    ["southwest", /\bsouth ?west(ern)?\b/],
+    ["mountain_west", /mountain west|rocky mountains|\brock(y|ies)\b|intermountain/],
+    ["great_plains", /great plains|\bplains\b|heartland/],
+    ["midwest", /\bmid ?west(ern)?\b/],
+    ["south", /\bsouth(ern)?\b|\bdixie\b/],
+  ];
+
+  // Full state names (longest first so "west virginia" wins over "virginia").
+  const STATE_NAMES = Object.entries({
+    "washington dc": "DC", "washington d c": "DC", "district of columbia": "DC", "west virginia": "WV",
+    "north carolina": "NC", "south carolina": "SC", "north dakota": "ND", "south dakota": "SD", "new hampshire": "NH",
+    "new jersey": "NJ", "new mexico": "NM", "new york": "NY", "rhode island": "RI", "washington state": "WA",
+    alabama: "AL", arizona: "AZ", arkansas: "AR", california: "CA", colorado: "CO", connecticut: "CT", delaware: "DE",
+    florida: "FL", georgia: "GA", idaho: "ID", illinois: "IL", indiana: "IN", iowa: "IA", kansas: "KS", kentucky: "KY",
+    louisiana: "LA", maine: "ME", maryland: "MD", massachusetts: "MA", michigan: "MI", minnesota: "MN",
+    mississippi: "MS", missouri: "MO", montana: "MT", nebraska: "NE", nevada: "NV", ohio: "OH", oklahoma: "OK",
+    oregon: "OR", pennsylvania: "PA", tennessee: "TN", texas: "TX", utah: "UT", vermont: "VT", virginia: "VA",
+    washington: "WA", wisconsin: "WI", wyoming: "WY",
+    "the carolinas": ["NC", "SC"], carolinas: ["NC", "SC"], "the dakotas": ["ND", "SD"], dakotas: ["ND", "SD"],
+  }).sort((a, b) => b[0].length - a[0].length);
+  const EXCLUDE = /\b(not in|outside( of)?|except( for)?|excluding|other than|anywhere but|no)\s+$/;
+
+  // Words that carry no meaning on their own; anything else left over is reported as "didn't catch".
+  const STOP = new Set(("looking look looks want wanted wants i i'm im id i'd we a an the county counties place places area areas " +
+    "region somewhere spot that which where who is are be being been has have had with and or but to of in on for " +
+    "near nearby close closer gets get getting good great nice lot lots plenty very really low lower lowest high higher " +
+    "highest some more less most least best decent rate rates level levels amount enough it its my our would like prefer " +
+    "please also as well not too much by from at within under over about around live living move moving find me us can " +
+    "could should so there thing things access quality small big large major minutes minute hour hours mins min hr hrs " +
+    "mile miles out from able go going will just only fairly pretty kind sort type types lots of tons loads ideally " +
+    "something anywhere everywhere state states also yet still even all any many few etc ok okay think need needs must " +
+    "has have having fast quick land speed reliable").split(/\s+/));
+
+  const CLAUSE_SPLIT = /,|;|\.(?!\d)|\band\b|\bbut\b|\bthat\b|\bwhich\b|\bwhere\b|\bwith\b|\bplus\b|\balso\b/;
+
+  /** Turn "$300k", "300,000", "1.5 million" into a number. */
+  function money(numText, unit) {
+    let v = Number(numText.replace(/,/g, ""));
+    if (/^(k|thousand)$/.test(unit || "")) v *= 1000;
+    if (/^(m|mil|million)$/.test(unit || "")) v *= 1e6;
+    return v;
+  }
+
+  const MAXW = /(under|below|less than|at most|max(imum)?|no more than|up to|within|cheaper than|lower than|tops)\s*$/;
+  const MINW = /(at least|over|above|more than|minimum|min|no less than|upwards of)\s*$/;
+  const bound = (before) => (MINW.test(before) ? "min" : MAXW.test(before) ? "max" : null);
+
+  /** Numbers with units in a clause -> [{ kind, value, side, span }]. */
+  function findNumbers(clause) {
+    const out = [];
+    const add = (m, kind, value, side) => out.push({ kind, value, side, span: [m.index, m.index + m[0].length] });
+    for (const m of clause.matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|m|mil|million)?\b|\b(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|million)\b(?!\+? ?(city|people|pop))/g)) {
+      add(m, "money", money(m[1] || m[3], m[2] || m[4]), bound(clause.slice(0, m.index)) || "max");
+    }
+    for (const m of clause.matchAll(/\b(half an|an|a|one|two|three|\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?)\b/g)) {
+      const n = { "half an": 0.5, an: 1, a: 1, one: 1, two: 2, three: 3 }[m[1]] ?? Number(m[1]);
+      add(m, "minutes", /^h/.test(m[2]) ? n * 60 : n, bound(clause.slice(0, m.index)) || "max");
+    }
+    for (const m of clause.matchAll(/\b(\d+(?:\.\d+)?)\s*("|in\b|inch(es)?)/g)) add(m, "inches", Number(m[1]), bound(clause.slice(0, m.index)) || "min");
+    for (const m of clause.matchAll(/\b(\d+)\s*(frost[- ]free |growing )?days\b/g)) add(m, "days", Number(m[1]), bound(clause.slice(0, m.index)) || "min");
+    for (const m of clause.matchAll(/\b(\d+(?:\.\d+)?)\s*(%|percent)/g)) add(m, "percent", Number(m[1]), bound(clause.slice(0, m.index)) || "max");
+    return out;
+  }
+
+  /** City size words in a clause -> drive-time metric for "Near a city" (null = keep the default). */
+  function citySize(clause) {
+    const k = clause.match(/\b(\d{2,3})\s*(k|,000|thousand)\+?\s*(people|pop|city|metro)?/);
+    if (k && /city|metro|people|pop/.test(clause)) {
+      const n = Number(k[1]);
+      return n >= 200 ? "drive_min_250k" : n >= 80 ? "drive_min_100k" : "drive_min_50k";
+    }
+    if (/\b(major|big|large|real|larger|bigger) (city|cities|metros?)\b/.test(clause)) return "drive_min_250k";
+    if (/\b(small|smaller|mid-?sized?) (city|cities)\b/.test(clause)) return "drive_min_50k";
+    return null;
+  }
+
+  const blank = (s, a, b) => s.slice(0, a) + " ".repeat(b - a) + s.slice(b);
+
+  /** The user's own words around a match (up to 3 words before it), for the chip label. */
+  function snippet(raw, start, end) {
+    const before = raw.slice(0, start).trim().split(/\s+/).filter(Boolean).slice(-4).join(" ");
+    return `${before} ${raw.slice(start, end).trim()}`.trim().replace(/\s+/g, " ");
+  }
+
+  /**
+   * Parse a sentence. Returns { actions, unmatched }.
+   * Action kinds: { kind: "weight", crit, weight, metric?, phrase }
+   *               { kind: "limit", crit, slot, side, value, metric?, phrase }
+   *               { kind: "place", include: [states], exclude: [states], region?, phrase }
+   */
+  HS.parseQuery = (text) => {
+    const actions = [], unmatched = [];
+    const lower = ` ${text.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9$%,.;'"+\- ]/g, " ")} `;
+    for (let clause of lower.split(CLAUSE_SPLIT)) {
+      if (!clause.trim()) continue;
+      const raw = clause, original = clause.trim();
+      const strength = IGNORE.test(clause) ? "ignore" : STRONG.test(clause) ? "strong" : MILD.test(clause) ? "mild" : "plain";
+
+      // 1. Places: regions, then state names; a preceding "not in / outside / except" makes it an exclusion.
+      const place = { include: [], exclude: [], region: null, phrases: [] };
+      const takePlace = (m, states, region) => {
+        const excluded = EXCLUDE.test(clause.slice(0, m.index));
+        (excluded ? place.exclude : place.include).push(...states);
+        if (!excluded && region) place.region = place.region === null ? region : "mixed";
+        place.phrases.push((excluded ? "not " : "") + m[0].trim());
+        clause = blank(clause, m.index, m.index + m[0].length);
+      };
+      for (const [region, re] of REGION_WORDS) {
+        const m = clause.match(re);
+        if (m) takePlace(m, HS.REGIONS[region].states, region);
+      }
+      for (const [name, abbr] of STATE_NAMES) {
+        const m = clause.match(new RegExp(`\\b${name}\\b`));
+        if (m) takePlace(m, [].concat(abbr), null);
+      }
+      if (place.phrases.length) actions.push({ kind: "place", include: place.include, exclude: place.exclude,
+        region: typeof place.region === "string" && place.region !== "mixed" ? place.region : null, phrase: place.phrases.join(", ") });
+
+      // 2. Numbers with units, read before vocabulary so "180 frost-free days" stays whole.
+      const numbers = findNumbers(clause).map((n) => ({ ...n, text: snippet(raw, n.span[0], n.span[1]) }));
+      for (const n of numbers) clause = blank(clause, n.span[0], n.span[1]);
+
+      // 3. Criteria by vocabulary. Every match of a pattern is consumed, so "internet for remote
+      //    work" can't also count as "remote" (rural), and "town ... errands" is read once.
+      const found = [];
+      for (const [id, re] of LEX) {
+        const all = [...clause.matchAll(new RegExp(re.source, "g"))];
+        if (!all.length) continue;
+        found.push({ id, text: snippet(raw, all[0].index, all[0].index + all[0][0].length) });
+        for (const m of all) clause = blank(clause, m.index, m.index + m[0].length);
+      }
+
+      // 4. Numbers become exact must-have limits on the matching criterion.
+      const ids = found.map((f) => f.id);
+      const size = citySize(original);
+      for (const n of numbers) {
+        const t = n.text;
+        let target = null;
+        if (n.kind === "money") target = /acre|farmland|land/.test(original) ? ["cost", 1] : ["cost", 0];
+        else if (n.kind === "minutes") target = ids.includes("remote") ? ["remote", 0] : ["near_city", 0];
+        else if (n.kind === "inches") target = ["rain", 0];
+        else if (n.kind === "days") target = ["growing", 0];
+        else if (n.kind === "percent") {
+          target = ids.includes("internet") ? ["internet", 0] : ids.includes("drought") ? ["drought", 0]
+            : ids.includes("property_tax") || ids.includes("taxes") ? ["property_tax", 0] : null;
+        }
+        if (!target) continue;
+        const side = target[0] === "near_city" && /\b(from|away)\b/.test(original) && n.side === "min" ? "min" : n.side;
+        actions.push({ kind: "limit", crit: target[0], slot: target[1], side, value: n.value,
+          metric: target[0] === "near_city" ? size : null, phrase: t });
+        // A number stands in for the bare criterion word ("homes under $300k" needs no extra "cost" weight).
+        const i = found.findIndex((f) => f.id === target[0]);
+        if (i >= 0) found[i].covered = true;
+      }
+
+      // 5. Criteria weights from strength words.
+      for (const f of found) {
+        if (f.covered && strength !== "strong") continue;
+        const w = W[strength];
+        const phrase = f.text;
+        if (f.id === "taxes") {
+          actions.push({ kind: "weight", crit: "property_tax", weight: w, phrase }, { kind: "weight", crit: "tax", weight: Math.min(w, 9), phrase });
+        } else if (f.id === "far_city") {
+          actions.push({ kind: "weight", crit: "near_city", weight: 0, phrase }, { kind: "weight", crit: "rural", weight: Math.max(w, 7), phrase });
+        } else {
+          actions.push({ kind: "weight", crit: f.id, weight: w, metric: f.id === "near_city" ? size : null, phrase });
+        }
+      }
+
+      // 6. Whatever meaningful words are left: report them rather than guess.
+      const leftover = clause.replace(STRONG, " ").replace(MILD, " ").replace(IGNORE, " ")
+        .split(/[^a-z0-9']+/).filter((w) => w.length > 2 && !STOP.has(w) && !/^\d+$/.test(w));
+      if (leftover.length) unmatched.push(leftover.join(" "));
+    }
+    return { actions, unmatched };
+  };
+
+  /**
+   * Apply parsed actions to fresh Balanced settings (keeping display choices from `keep`).
+   * Returns { settings, chips: [{ phrase, text }] }, one chip per action, in order.
+   */
+  HS.applyQuery = (actions, keep = {}) => {
+    const s = HS.applyPreset("balanced", keep);
+    s.preset = "search";
+    const crit = (id) => s.criteria.find((c) => c.id === id);
+    const chips = [];
+    // Places first, merged: includes are a union; exclusions remove (from everything if nothing was included).
+    const places = actions.filter((a) => a.kind === "place");
+    if (places.length) {
+      const inc = new Set(places.flatMap((a) => a.include));
+      const exc = new Set(places.flatMap((a) => a.exclude));
+      const base = inc.size ? [...inc] : HS.STATES;
+      const states = base.filter((st) => !exc.has(st));
+      const regions = places.map((a) => a.region).filter(Boolean);
+      const single = places.length === 1 && regions.length === 1 && !exc.size ? regions[0] : null;
+      HS.setLocation(s, single, states);
+      const part = crit("location").parts[0];
+      chips.push({ phrase: places.map((a) => a.phrase).join(", "), text: `must-have: ${HS.describeRequire(part)}` });
+    }
+    const merged = [];
+    for (const a of actions) {
+      const prev = a.kind === "weight" && merged.find((m) => m.kind === "weight" && m.crit === a.crit);
+      if (prev) { prev.phrase += `, ${a.phrase}`; prev.weight = a.weight === 0 || prev.weight === 0 ? 0 : Math.max(prev.weight, a.weight); }
+      else merged.push({ ...a });
+    }
+    for (const a of merged) {
+      if (a.kind === "weight") {
+        const c = crit(a.crit);
+        if (a.metric) c.parts[0].metric = a.metric;
+        HS.setWeight(c, a.weight);
+        const slot = HS.mustSlot(c);
+        const size = c.parts[0].sizeOptions ? ` (${c.parts[0].sizeOptions[c.parts[0].metric]} city)` : "";
+        chips.push({ phrase: a.phrase, text: a.weight === 0 ? `${c.label}: ignored`
+          : `${c.label}${size}: nice to have ${a.weight}` + (a.weight >= HS.MUST_AT && slot >= 0 ? `, must-have: ${HS.describeRequire(c.parts[slot])}` : "") });
+      } else if (a.kind === "limit") {
+        const c = crit(a.crit), part = c.parts[a.slot];
+        if (a.metric) part.metric = a.metric;
+        part.require = { ...part.require, on: true, auto: false, min: a.side === "min" ? a.value : null, max: a.side === "max" ? a.value : null };
+        const size = part.sizeOptions ? ` (${part.sizeOptions[part.metric]} city)` : "";
+        chips.push({ phrase: a.phrase, text: `must-have: ${HS.describeRequire(part)}${size}` });
+      }
+    }
+    return { settings: s, chips };
+  };
+})();

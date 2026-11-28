@@ -227,3 +227,16 @@ svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .state-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px 6px; font-size: 12px; margin-top: 4px; }
 .state-grid label { white-space: nowrap; }
 .must-row .mregion { font-size: 12px; }
+
+/* "Describe what you want" search */
+.search { margin: 4px 0 8px; }
+.search-lbl { display: block; font-weight: 700; font-size: 14px; margin-bottom: 3px; }
+.search-row { display: flex; gap: 6px; }
+.search-row input { flex: 1; min-width: 0; font-size: 14px; padding: 6px 8px; border: 1px solid #bbb; border-radius: 6px; }
+.search-row button { font-size: 13px; padding: 6px 12px; border: none; border-radius: 6px; background: var(--accent); color: #fff; }
+.u-title { font-size: 12px; font-weight: 600; margin: 6px 0 3px; }
+.chips { display: flex; flex-direction: column; gap: 4px; }
+.chip { display: block; position: relative; font-size: 12px; background: #eef5ee; border: 1px solid #c9dfca; border-radius: 6px; padding: 4px 24px 4px 8px; }
+.chip .cphrase { font-style: italic; color: #333; }
+.chip .carrow { color: var(--muted); }
+.chip .cx { position: absolute; right: 4px; top: 2px; border: none; background: none; font-size: 15px; line-height: 1; color: #666; }

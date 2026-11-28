@@ -853,6 +853,52 @@ function curveEditor(part) {
     <span class="hint">Straight lines between points; flat beyond the ends.</span></div>`;
 }
 
+// ---------- "Describe what you want" search ----------
+
+let lastQuery = null;   // { text, actions, unmatched } while the current settings come from a search
+
+/** Rebuild settings from the search's actions (all of them, or minus the ones the user removed). */
+function applySearch() {
+  const { settings: next, chips } = HS.applyQuery(lastQuery.actions, settings);
+  settings = next;
+  lastQuery.chips = chips;
+  view = null;
+  syncModeControls();
+  buildCriteriaUI();
+  schedule();
+  renderUnderstood();
+}
+
+/** "Here's what I understood" chips (each removable) and any words the search didn't recognize. */
+function renderUnderstood() {
+  const el = document.getElementById("understood");
+  if (!lastQuery) { el.innerHTML = ""; return; }
+  const chips = lastQuery.chips || [];
+  el.innerHTML = (chips.length
+      ? `<div class="u-title">Here's what I understood <span class="hint">(started from Balanced; adjust anything below)</span></div>
+         <div class="chips">${chips.map((c, i) => `<span class="chip"><span class="cphrase">"${c.phrase}"</span>
+           <span class="carrow">\u2192</span> ${c.text}<button type="button" class="cx" data-i="${i}" aria-label="Undo this">\u00D7</button></span>`).join("")}</div>`
+      : `<div class="u-title">I couldn't match anything.</div>
+         <div class="hint">Try words like: sunny, rain, good soil, cheap, low property tax, no income tax, rural, near a city,
+           near a town, internet, doctors, low crime, East Coast, Tennessee, under $250k, within 45 minutes.</div>`) +
+    (lastQuery.unmatched.length ? `<div class="hint">Didn't catch: ${lastQuery.unmatched.map((u) => `"${u}"`).join(", ")}</div>` : "");
+  el.querySelectorAll(".cx").forEach((b) => b.addEventListener("click", () => {
+    // Chips line up with the merged actions applyQuery used; drop the matching action(s) and re-apply.
+    const chip = lastQuery.chips[Number(b.dataset.i)];
+    lastQuery.actions = lastQuery.actions.filter((a) => !chip.phrase.split(", ").includes(a.phrase) && a.phrase !== chip.phrase);
+    applySearch();
+  }));
+}
+
+document.getElementById("search").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const text = document.getElementById("search-text").value.trim();
+  if (!text) return;
+  const { actions, unmatched } = HS.parseQuery(text);
+  lastQuery = { text, actions, unmatched };
+  applySearch();
+});
+
 // ---------- presets ----------
 
 function buildPresets() {
@@ -861,6 +907,8 @@ function buildPresets() {
   el.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
     // Replaces weights and requirements; keeps color, top-N, and missing-data choices.
     settings = HS.applyPreset(b.dataset.preset, settings);
+    lastQuery = null;
+    renderUnderstood();
     view = null;
     syncModeControls();
     buildCriteriaUI();
@@ -872,7 +920,8 @@ function buildPresets() {
 function syncPresets() {
   document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("on", b.dataset.preset === settings.preset));
   const p = HS.PRESETS.find((x) => x.id === settings.preset);
-  document.getElementById("preset-blurb").textContent = p ? `${p.label}: ${p.blurb} Change anything below.` : "";
+  document.getElementById("preset-blurb").textContent = p ? `${p.label}: ${p.blurb} Change anything below.`
+    : settings.preset === "search" ? "Settings from your search. Change anything below." : "";
 }
 
 /** Put the color/top-N/missing-data controls in sync with settings (on load and after reset). */
@@ -893,6 +942,8 @@ syncModeControls();
 
 document.getElementById("reset").addEventListener("click", () => {
   settings = HS.defaultSettings();
+  lastQuery = null;
+  renderUnderstood();
   view = null;
   syncModeControls();
   buildCriteriaUI();
