@@ -204,3 +204,20 @@ svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .dir { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 1px 0; }
 .dir .dl { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dir select { font-size: 12px; max-width: 150px; }
+
+/* Must-haves first */
+.must-box { border: 2px solid #8a4b00; background: #fffaf2; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
+.must-box h2 { margin: 0 0 2px; font-size: 15px; color: #8a4b00; }
+.must-row { background: #fff; border: 1px solid #f0d9b5; border-radius: 6px; padding: 6px 8px; margin: 6px 0; font-size: 13px; }
+.must-row .mtop { display: flex; align-items: center; gap: 6px; }
+.must-row .mtop b { flex: 1; }
+.must-row .x { border: none; background: none; font-size: 16px; line-height: 1; color: #8a4b00; padding: 0 4px; }
+.must-row .medit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 3px 0; }
+.must-row .medit input[type=number] { width: 90px; }
+.must-row .mcount { font-size: 12px; color: #666; }
+.must-row .mcount.strong { color: #8a4b00; font-weight: 600; }
+#add-must { width: 100%; margin: 4px 0; font-size: 13px; }
+.missing-row { display: block; margin: 4px 0 0; }
+.nice-head { margin: 14px 0 0; font-size: 15px; }
+.must-btn { font-size: 11px; padding: 2px 8px; border: 1px solid #e0c8a0; border-radius: 10px; background: #fff; color: #8a4b00; white-space: nowrap; }
+.must-btn.on { background: #8a4b00; border-color: #8a4b00; color: #fff; }

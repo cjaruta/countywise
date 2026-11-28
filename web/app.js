@@ -153,6 +153,7 @@ function recompute() {
   if (view) paintSingle(); else paintTotal();
   renderTopList();
   renderRemaining();
+  renderMustHaves();
   renderCutting();
   updateCards();
   if (selectedId) renderDetails(selectedId);
@@ -318,7 +319,7 @@ function themeSection(theme) {
         <span class="tsum"></span>
       </button>
       <div class="crit-weight theme-weight">
-        <span class="lbl">Prefer all</span>
+        <span class="lbl">Nice to have (all)</span>
         <input type="range" class="tw" min="0" max="10" step="1" aria-label="Weight for every ${theme.label} criterion">
         <span class="w twv"></span>
         <span class="share tshare"></span>
@@ -336,10 +337,10 @@ function themeSection(theme) {
     sec.querySelector(".toggle").textContent = open ? "\u25BE" : "\u25B8";
   };
   setOpen(!!ui.open[theme.id]);
-  // The whole header bar toggles; the "Prefer all" slider below it does not.
+  // The whole header bar toggles; the "Nice to have" slider below it does not.
   head.addEventListener("click", () => { ui.open[theme.id] = body.hidden; setOpen(body.hidden); saveUi(); });
   sec.querySelector(".tw").addEventListener("input", (e) => {
-    for (const c of crits) c.weight = Number(e.target.value);
+    for (const c of crits) { HS.setWeight(c, Number(e.target.value)); rerenderParts(c); }
     schedule();
   });
   return sec;
@@ -363,7 +364,7 @@ function updateThemes() {
     sec.querySelector(".twv").textContent = same ? (crits[0].weight || "off") : "mix";
     sec.querySelector(".tshare").textContent = share > 0 ? `${fmtPct(share)} of score` : "";
     sec.querySelector(".tsum").textContent =
-      `${nPref} of ${crits.length} preferred` + (nReq ? ` · ${nReq} required` : "");
+      (nReq ? `${nReq} must-have${nReq > 1 ? "s" : ""} · ` : "") + `${nPref} of ${crits.length} ranked`;
     sec.classList.toggle("has-req", nReq > 0);
   }
 }
@@ -376,11 +377,12 @@ function criterionCard(crit) {
     <div class="crit-head">
       <span class="name">${crit.label}</span>
       <span class="state"></span>
+      <button class="must-btn" title="Make this a must-have: counties that fail it are removed">Must-have</button>
       <button class="view-btn" title="Show only ${crit.label} on the map" aria-label="Map ${crit.label}">Map</button>
     </div>
     <div class="crit-weight">
-      <span class="lbl">Prefer</span>
-      <input type="range" class="weight" min="0" max="10" step="1" value="${crit.weight}" aria-label="${crit.label} weight (0 = ignore)">
+      <span class="lbl">Nice to have</span>
+      <input type="range" class="weight" min="0" max="10" step="1" value="${crit.weight}" aria-label="${crit.label} nice-to-have weight (0 = ignore, 10 = also a must-have)">
       <span class="w"></span>
       <span class="share" title="Share of your match score"></span>
     </div>
@@ -392,7 +394,16 @@ function criterionCard(crit) {
       <div class="help">${crit.help}</div>
       <div class="parts"></div>
     </details>`;
-  card.querySelector(".weight").addEventListener("input", (e) => { crit.weight = Number(e.target.value); schedule(); });
+  card.querySelector(".weight").addEventListener("input", (e) => {
+    HS.setWeight(crit, Number(e.target.value));
+    rerenderParts(crit);
+    schedule();
+  });
+  card.querySelector(".must-btn").addEventListener("click", () => {
+    HS.setMust(crit, !crit.parts.some(HS.isActive), startingLimit);
+    rerenderParts(crit);
+    schedule();
+  });
   card.querySelector(".view-btn").addEventListener("click", () => {
     setView(view && view.crit === crit.id ? null : { crit: crit.id, part: crit.parts[0].metric });
   });
@@ -418,9 +429,9 @@ function renderRemaining() {
   const nReq = analysis.reqs.length;
   const unknown = all.filter((r) => r.passes && r.unknown.length).length;
   document.getElementById("remaining").textContent = nReq
-    ? `${left.toLocaleString()} of ${all.length.toLocaleString()} counties meet your ${nReq} requirement${nReq > 1 ? "s" : ""}` +
+    ? `${left.toLocaleString()} of ${all.length.toLocaleString()} counties have all ${nReq} must-have${nReq > 1 ? "s" : ""}` +
       (unknown && settings.missing === "keep" ? ` (${unknown.toLocaleString()} kept with missing data)` : "")
-    : `${left.toLocaleString()} of ${all.length.toLocaleString()} counties scored. No requirements yet: open a criterion to require a limit.`;
+    : `All ${all.length.toLocaleString()} counties in play. Add a must-have to narrow them down.`;
 }
 
 /** Refresh what depends on settings: shares, summaries, on/off look, active map button. */
@@ -462,12 +473,6 @@ function renderCutting() {
   const bar = (count) => `<span class="fbar"><span style="width:${(100 * count) / n}%"></span></span>`;
   const funnel = `<div class="frow"><span class="flabel">All counties</span>${bar(n)}<span class="fnum">${n.toLocaleString()}</span></div>` +
     steps.map(({ q, left: c }) => `<div class="frow"><span class="flabel">${HS.describeRequire(q.part)}</span>${bar(c)}<span class="fnum">${c.toLocaleString()}</span></div>`).join("");
-  const rows = order.map((q) => `<tr>
-      <td>${HS.describeRequire(q.part)}</td>
-      <td class="num">${q.removes.toLocaleString()}</td>
-      <td class="num ${q.onlyThis ? "strong" : ""}">${q.onlyThis.toLocaleString()}</td>
-      <td class="num">${q.unknown ? q.unknown.toLocaleString() : ""}</td>
-      <td><button class="small req-off" data-key="${q.key}">Turn off</button></td></tr>`).join("");
   // Near misses: best match scores first, since those are the ones worth relaxing for.
   const misses = analysis.nearMisses
     .map((m) => ({ ...m, total: results[m.geoid].total }))
@@ -479,15 +484,9 @@ function renderCutting() {
       <div class="hint">${q.crit.label}: ${missText(q.part, counties[m.geoid])}</div></li>`;
   }).join("");
   el.innerHTML = `<div class="cut-panel">
-    <div class="cut-title">What's cutting</div>
+    <div class="cut-title">How your must-haves narrow it down</div>
     <div class="funnel">${funnel}</div>
-    <table class="cut-table"><thead><tr><th>Requirement</th><th class="num">Removes</th>
-      <th class="num" title="Counties that fail only this requirement: they come back if you relax it">Only this</th>
-      <th class="num" title="Counties with no data for this measurement">No data</th><th></th></tr></thead>
-      <tbody>${rows}</tbody></table>
-    <p class="hint">"Only this" = counties that fail nothing else: they come back if you relax that one.
-      No data: ${settings.missing === "keep" ? "kept and flagged" : "ruled out"} (setting above).</p>
-    ${misses.length ? `<details class="near"><summary>Near misses: ${misses.length.toLocaleString()} counties fail exactly one requirement</summary>
+    ${misses.length ? `<details class="near"><summary>Near misses: ${misses.length.toLocaleString()} counties fail exactly one must-have</summary>
       <ol class="near-list">${missRows}</ol>
       ${misses.length > NEAR_MISS_SHOWN ? `<p class="hint">Showing the ${NEAR_MISS_SHOWN} best-scoring.</p>` : ""}</details>` : ""}
   </div>`;
@@ -496,12 +495,6 @@ function renderCutting() {
     near.open = !!ui.nearOpen;
     near.addEventListener("toggle", () => { ui.nearOpen = near.open; saveUi(); });
   }
-  el.querySelectorAll(".req-off").forEach((b) => b.addEventListener("click", () => {
-    const q = reqByKey[b.dataset.key];
-    q.part.require.on = false;
-    buildCriteriaUI();   // re-draw the cards so the Require checkbox matches
-    schedule();
-  }));
   el.querySelectorAll(".near-list li").forEach((li) => li.addEventListener("click", () => {
     const g = li.dataset.geoid;
     map.fitBounds(bboxes[g], { padding: 120, maxZoom: 7.5 });
@@ -509,7 +502,110 @@ function renderCutting() {
   }));
 }
 
-const STATE_LABEL = { ignore: "ignored", prefer: "preferred", require: "required", both: "preferred + required" };
+const STATE_LABEL = { ignore: "ignored", prefer: "nice to have", require: "must-have", both: "must-have + ranked" };
+
+/** Redraw a criterion's measurement boxes (Must-have checkbox and limit inputs) after a change elsewhere. */
+function rerenderParts(crit) {
+  document.querySelectorAll(`.part[data-crit="${crit.id}"]`).forEach((box) => box._render && box._render());
+}
+
+/**
+ * A starting limit for a measurement that has no standard one: the national
+ * median on the "worse" side (more is better -> at least the median), or the
+ * middle half for an ideal range.
+ */
+function startingLimit(part) {
+  const h = histogram(part.metric);
+  if (!h) return {};
+  const q = (p) => roundNice(h.values[Math.floor(p * (h.values.length - 1))]);
+  if (part.mode === "higher") return { min: q(0.5), max: null };
+  if (part.mode === "lower") return { min: null, max: q(0.5) };
+  return { min: q(0.25), max: q(0.75) };
+}
+
+// ---------- Must-haves panel ----------
+
+let mustSignature = "";   // rebuild the rows only when the set of must-haves changes (keeps focus while typing)
+
+function mustLabel(q) {
+  const size = q.part.sizeOptions ? ` (${q.part.sizeOptions[q.part.metric]})` : "";
+  return q.crit.parts.length > 1 ? `${q.crit.label}: ${q.part.label}${size}` : `${q.crit.label}${size}`;
+}
+
+/** The inline editor for one must-have: "at most [ 300000 ] $", "[25] to [60] in", or the yes/no answer. */
+function mustEditor(q) {
+  const p = q.part, r = p.require;
+  if (p.mode === "bool") return `<span>${HS.describeRequire(p)}</span>`;
+  const unit = `<span class="hint">${p.unit || ""}</span>`;
+  const inp = (cls, v) => `<input type="number" step="any" class="${cls}" value="${v ?? ""}" placeholder="none">`;
+  const size = p.sizeOptions ? ` to a <select class="msize">${Object.entries(p.sizeOptions)
+    .map(([m, t]) => `<option value="${m}" ${m === p.metric ? "selected" : ""}>${t}</option>`).join("")}</select> city` : "";
+  if (r.min !== null && r.max !== null) return `${inp("mmin", r.min)} to ${inp("mmax", r.max)} ${unit}${size}`;
+  if (r.min !== null) return `at least ${inp("mmin", r.min)} ${unit}${size}`;
+  return `at most ${inp("mmax", r.max)} ${unit}${size}`;
+}
+
+function renderMustHaves() {
+  const el = document.getElementById("musthaves");
+  const reqs = analysis.reqs;
+  const sig = reqs.map((q) => `${q.key}:${q.part.metric}:${q.part.require.min === null}:${q.part.require.max === null}`).join("|");
+  if (sig !== mustSignature) {
+    mustSignature = sig;
+    el.innerHTML = reqs.length ? reqs.map((q) => `<div class="must-row" data-key="${q.key}">
+        <div class="mtop"><b>${mustLabel(q)}</b>${q.part.require.auto ? ` <span class="hint">(slider at 10)</span>` : ""}
+          <button class="x" title="Remove this must-have" aria-label="Remove">\u00D7</button></div>
+        <div class="medit">${mustEditor(q)}</div>
+        <div class="mcount"></div></div>`).join("")
+      : `<p class="hint">None yet. Click <b>Must-have</b> on any criterion, slide a nice-to-have to 10, or add one here.</p>`;
+    el.querySelectorAll(".must-row").forEach((row) => {
+      const q = reqs.find((x) => x.key === row.dataset.key);
+      const rerender = () => { rerenderParts(q.crit); schedule(); };
+      row.querySelector(".x").addEventListener("click", () => {
+        q.part.require = { ...q.part.require, on: false, auto: false };
+        if (q.crit.weight >= HS.MUST_AT) q.crit.weight = HS.MUST_AT - 1;   // a 10 always means must-have, so step back to 9
+        rerender();
+      });
+      for (const [cls, key] of [[".mmin", "min"], [".mmax", "max"]]) {
+        row.querySelector(cls)?.addEventListener("input", (e) => {
+          const v = e.target.value.trim() === "" ? null : Number(e.target.value);
+          if (v === null || Number.isFinite(v)) { q.part.require[key] = v; q.part.require.auto = false; rerender(); }
+        });
+      }
+      row.querySelector(".msize")?.addEventListener("change", (e) => { q.part.metric = e.target.value; rerender(); });
+    });
+    buildAddMust();
+  }
+  for (const q of reqs) {
+    const row = el.querySelector(`.must-row[data-key="${q.key}"]`);
+    if (!row) continue;
+    row.querySelector(".mcount").textContent = `removes ${q.removes.toLocaleString()}` +
+      (q.onlyThis ? ` · ${q.onlyThis.toLocaleString()} only by this` : "") +
+      (q.unknown ? ` · ${q.unknown.toLocaleString()} no data (${settings.missing === "drop" ? "removed" : "kept"})` : "");
+    row.querySelector(".mcount").classList.toggle("strong", q.onlyThis > 0);
+  }
+}
+
+/** "+ Add a must-have": every measurement not already a must-have, grouped by theme. */
+function buildAddMust() {
+  const sel = document.getElementById("add-must");
+  const groups = HS.THEMES.map((t) => {
+    const opts = settings.criteria.filter((c) => c.theme === t.id).flatMap((c) => c.parts.map((p, i) =>
+      HS.isActive(p) ? "" : `<option value="${c.id}:${i}">${c.parts.length > 1 ? `${c.label}: ${p.label}` : c.label}</option>`)).join("");
+    return opts ? `<optgroup label="${t.label}">${opts}</optgroup>` : "";
+  }).join("");
+  sel.innerHTML = `<option value="">+ Add a must-have...</option>${groups}`;
+}
+
+document.getElementById("add-must").addEventListener("change", (e) => {
+  if (!e.target.value) return;
+  const [cid, slot] = e.target.value.split(":");
+  const crit = critById(cid), part = crit.parts[Number(slot)];
+  if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
+  part.require = { ...part.require, on: true, auto: false };
+  e.target.value = "";
+  rerenderParts(crit);
+  schedule();
+});
 
 function updateCards() {
   updateInfoButtons();
@@ -529,6 +625,10 @@ function updateCards() {
       if (!sel.options.length) sel.innerHTML = HS.directionOptions(part).map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
       if (document.activeElement !== sel) sel.value = cur;
     });
+    const isMust = crit.parts.some(HS.isActive);
+    const mb = card.querySelector(".must-btn");
+    mb.classList.toggle("on", isMust);
+    mb.textContent = isMust ? "Must-have: on" : "Must-have";
     const slider = card.querySelector(".weight");
     if (document.activeElement !== slider) slider.value = crit.weight;
     card.querySelector(".w").textContent = crit.weight || "off";
@@ -543,7 +643,7 @@ function updateCards() {
     card.querySelector(".reqs").innerHTML = crit.parts.map((part, i) => {
       const r = byKey[HS.reqKey(crit, i)];
       if (!r) return "";
-      return `<div class="cut">Requires ${HS.describeRequire(part)} · removes ${r.removes.toLocaleString()}` +
+      return `<div class="cut">Must-have: ${HS.describeRequire(part)} · removes ${r.removes.toLocaleString()}` +
         (r.onlyThis ? ` (${r.onlyThis.toLocaleString()} only by this)` : "") +
         (r.unknown ? ` · ${r.unknown.toLocaleString()} no data` : "") + `</div>`;
     }).join("");
@@ -624,8 +724,8 @@ function partControls(crit, part, slot) {
   const render = () => {
     const req = part.require;
     const reqRow = part.mode === "bool"
-      ? `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Require: ${HS.describeRequire(part).replace("Must be: ", "")}</label></div>`
-      : `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Require</label>
+      ? `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have: ${HS.describeRequire(part).replace("Must be: ", "")}</label></div>`
+      : `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have</label>
           at least <input type="number" step="any" class="req-min" value="${req.min ?? ""}" placeholder="none">
           at most <input type="number" step="any" class="req-max" value="${req.max ?? ""}" placeholder="none">
           <span class="hint">${part.unit || ""}</span></div>`;
@@ -638,7 +738,7 @@ function partControls(crit, part, slot) {
       ${crit.parts.length > 1 ? `<div class="row"><label>Share of "${crit.label}"</label>
         <input class="mix" type="range" min="0" max="5" step="1" value="${part.mix}"><span class="mixv">${part.mix}</span></div>` : ""}
       ${part.mode === "band" ? curveEditor(part) : ""}`;
-    box.querySelector(".req-on").addEventListener("change", (e) => { req.on = e.target.checked; schedule(); });
+    box.querySelector(".req-on").addEventListener("change", (e) => { req.on = e.target.checked; req.auto = false; schedule(); });
     for (const [cls, key] of [[".req-min", "min"], [".req-max", "max"]]) {
       box.querySelector(cls)?.addEventListener("input", (e) => {
         const v = e.target.value.trim() === "" ? null : Number(e.target.value);
@@ -830,7 +930,7 @@ function reqStatusHtml(geoid) {
       : r.unknown.includes(q.key) ? `<span class="hint">can't check: no data</span>` : `<span class="pass">passes</span>`;
     return `<div class="req-row"><span>${HS.describeRequire(q.part)}</span>${status}</div>`;
   }).join("");
-  return `<h3 class="group-head">Your requirements</h3>${rows}`;
+  return `<h3 class="group-head">Your must-haves</h3>${rows}`;
 }
 
 // ---------- hover + click ----------

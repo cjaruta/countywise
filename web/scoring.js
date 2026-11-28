@@ -24,7 +24,7 @@
 
 const HS = {};
 
-HS.SETTINGS_VERSION = 5;   // 5: doubling weights, new access curves; older saves reset once
+HS.SETTINGS_VERSION = 6;   // 6: must-haves first, slider at 10 = must-have; older saves reset once
 HS.MIN_SHARE = 2 / 3;      // share of preferred criteria a county needs data for
 
 // Color ramps (light = low value, dark = high), 7 classes, mostly ColorBrewer.
@@ -70,7 +70,8 @@ HS.DEFAULT_CRITERIA = [
   { id: "solar", label: "Solar", theme: "climate", weight: 4,
     help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power.",
     parts: [
-      { metric: "ghi_winter", ramp: "sun", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 2 },
+      { metric: "ghi_winter", ramp: "sun", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 2,
+        reqDefault: { min: 2.4 } },
       { metric: "ghi_annual", ramp: "sun", label: "Annual sun", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 1 },
     ] },
   { id: "growing", label: "Growing season", theme: "climate", weight: 5,
@@ -226,11 +227,13 @@ HS.defaultSettings = () => {
   for (const crit of criteria) {
     for (const part of crit.parts) {
       const d = part.reqDefault || {};
-      part.require = { on: false, min: d.min ?? null, max: d.max ?? null };
+      // auto: switched on by the slider reaching 10 (and switched off again when it leaves 10).
+      part.require = { on: false, auto: false, min: d.min ?? null, max: d.max ?? null };
       delete part.reqDefault;
     }
   }
-  return { version: HS.SETTINGS_VERSION, preset: "balanced", colorScale: "relative", topN: 0, missing: "keep", criteria };
+  // missing: "drop" = a county with no data for a must-have is removed, like a car with unknown mileage under a mileage filter.
+  return { version: HS.SETTINGS_VERSION, preset: "balanced", colorScale: "relative", topN: 0, missing: "drop", criteria };
 };
 
 /** Straight-line interpolation through [x, y] points; flat beyond the ends. Same as SQL piecewise(). */
@@ -315,6 +318,47 @@ HS.isPreferred = (crit) => crit.weight > 0;
 
 /** Effective weight: each slider step doubles the pull (1 -> 1, 5 -> 16, 10 -> 512). 0 = off. */
 HS.effective = (crit) => (crit.weight > 0 ? 2 ** (crit.weight - 1) : 0);
+
+// ---------- must-haves ----------
+
+HS.MUST_AT = 10;   // a nice-to-have slider at 10 also makes the criterion a must-have
+
+/** The measurement a criterion's must-have uses: the first one with a standard limit (or yes/no). -1 if none. */
+HS.mustSlot = (crit) => crit.parts.findIndex((p) =>
+  p.mode === "bool" || p.require.min !== null || p.require.max !== null);
+
+/**
+ * Set a criterion's nice-to-have weight. Reaching 10 switches on its standard
+ * must-have (marked auto); leaving 10 switches off only must-haves the slider made.
+ */
+HS.setWeight = (crit, w) => {
+  crit.weight = w;
+  if (w >= HS.MUST_AT) {
+    const slot = HS.mustSlot(crit);
+    if (slot >= 0 && !crit.parts[slot].require.on) crit.parts[slot].require = { ...crit.parts[slot].require, on: true, auto: true };
+  } else {
+    for (const p of crit.parts) if (p.require.auto) p.require = { ...p.require, on: false, auto: false };
+  }
+};
+
+/**
+ * Make a criterion a must-have (on) or not (off). On uses its standard measurement;
+ * `startLimit(part)` supplies a limit for measurements that have none yet.
+ */
+HS.setMust = (crit, on, startLimit) => {
+  if (!on) {
+    for (const p of crit.parts) p.require = { ...p.require, on: false, auto: false };
+    if (crit.weight >= HS.MUST_AT) crit.weight = HS.MUST_AT - 1;   // a 10 always means must-have, so step back to 9
+    return;
+  }
+  let slot = HS.mustSlot(crit);
+  if (slot < 0) slot = 0;
+  const part = crit.parts[slot];
+  if (part.mode !== "bool" && part.require.min === null && part.require.max === null && startLimit) {
+    Object.assign(part.require, startLimit(part));
+  }
+  part.require = { ...part.require, on: true, auto: false };
+};
 
 /** "ignore" | "prefer" | "require" | "both", for labels. */
 HS.state = (crit) => {
@@ -413,7 +457,7 @@ HS.mergeSettings = (saved) => {
       if (part.sizeOptions && sp.metric in part.sizeOptions) part.metric = sp.metric;
       if (sp.require && typeof sp.require === "object") {
         const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : null);
-        part.require = { on: !!sp.require.on, min: num(sp.require.min), max: num(sp.require.max) };
+        part.require = { on: !!sp.require.on, auto: !!sp.require.auto, min: num(sp.require.min), max: num(sp.require.max) };
       }
     });
   }
@@ -538,7 +582,7 @@ HS.applyPreset = (id, keep = {}) => {
   for (const r of preset.requires || []) {
     const part = s.criteria.find((c) => c.id === r.crit).parts[r.slot];
     if (r.metric) part.metric = r.metric;
-    part.require = { on: true, min: r.min, max: r.max };
+    part.require = { on: true, auto: false, min: r.min, max: r.max };
   }
   return s;
 };

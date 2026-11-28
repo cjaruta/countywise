@@ -22,15 +22,16 @@
     <section id="tab-scoring" class="tab-body">
       <div class="presets"><span class="lbl">Start from</span><span id="presets"></span></div>
       <p id="preset-blurb" class="hint"></p>
-      <p class="hint">For each criterion: <b>Prefer</b> it (weight 0-10; 0 = ignore) to count it in the match score,
-        and/or <b>Require</b> a limit in real units (under "Require limits") to rule out counties outside it.</p>
-      <div class="modebar">
-        <label>Missing data for a requirement <select id="missing">
-          <option value="keep">Keep the county (flagged)</option>
-          <option value="drop">Rule the county out</option>
+      <section class="must-box">
+        <h2>Must-haves</h2>
+        <p class="hint">Non-negotiables. Any county that fails one is removed (gray on the map).</p>
+        <div id="musthaves"></div>
+        <select id="add-must" aria-label="Add a must-have"></select>
+        <label class="hint missing-row">No data for a must-have: <select id="missing">
+          <option value="drop">remove the county</option>
+          <option value="keep">keep the county (flagged)</option>
         </select></label>
-        <button id="reset" class="small">Reset to defaults</button>
-      </div>
+      </section>
       <div class="modebar">
         <label>Colors <select id="color-scale">
           <option value="relative">Relative (5 equal groups)</option>
@@ -40,6 +41,10 @@
       </div>
       <p id="remaining" class="remaining"></p>
       <div id="cutting"></div>
+      <h2 class="nice-head">Nice to haves</h2>
+      <p class="hint">These only <b>rank</b> the counties that are left; they never remove any. Each step on a slider
+        doubles its pull. Sliding one to <b>10</b> also makes it a must-have at its standard limit.</p>
+      <div class="modebar"><span></span><button id="reset" class="small">Reset to defaults</button></div>
       <div id="criteria"></div>
     </section>
 
@@ -53,11 +58,11 @@
       <p>Each county gets a 0-100 sub-score on every criterion. "More/less is better" criteria use
         <b>percentile rank</b>: a 90 means better than 90% of the counties loaded. "Ideal range"
         criteria use a curve you can edit.</p>
-      <p><b>Prefer</b>: your match score is the weighted average of the criteria you prefer. Weights are simple
-        shares: a criterion at weight 6 counts twice as much as one at 3. Missing data is skipped and its weight
-        shared out; a county needs data for two-thirds of your preferred criteria.</p>
-      <p><b>Require</b>: hard limits in real units (for example, at least 25 inches of rain). Counties outside any
-        limit are ruled out and shown gray; each requirement shows how many counties it removes.</p>
+      <p><b>Must-haves</b> work like filters on a car website: hard limits in real units (for example, a median
+        home under $300,000, or a 100k+ city within 60 minutes). A county that fails any must-have is removed.</p>
+      <p><b>Nice to haves</b> only rank the counties that are left. Your match score is their weighted average;
+        each step on a slider doubles its pull, so a 10 dominates. Sliding to 10 also adds that criterion's
+        standard must-have. Missing data is skipped; a county needs data for two-thirds of your nice-to-haves.</p>
       <p>Race and ethnicity are shown for information only and never affect scores or eliminations.</p>
       <p>Counties are averages: big or mountainous counties hide a lot of variation inside them.</p>
       <h2>Data sources</h2>
