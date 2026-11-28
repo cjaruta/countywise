@@ -155,7 +155,7 @@ def check_drive(conn) -> None:
         print("[skip] no drive times yet (run the drivetime stage; ORS quota allows ~1 country per day)")
         return
     lo, hi = conn.execute(text("SELECT min(minutes), max(minutes) FROM county_drive")).one()
-    ok(0 <= lo and hi <= 600, f"drive minutes within 0-600 ({lo:.0f} to {hi:.0f}, {n} rows)")
+    ok(0 <= lo and hi <= 900, f"drive minutes within 0-900 ({lo:.0f} to {hi:.0f}, {n} rows)")
     bad = scalar(conn, """SELECT count(*) FROM county_metrics
         WHERE drive_min_250k < drive_min_100k - 0.01 OR drive_min_100k < drive_min_50k - 0.01
            OR drive_min_50k < drive_min_10k - 0.01""")

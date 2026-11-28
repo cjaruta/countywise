@@ -150,55 +150,87 @@ def shortlist(engine: Engine, states_fips: list[str]):
     return {g: (x, y) for g, x, y in origins}, cands, towns
 
 
-def load_results() -> dict[str, dict]:
-    """Counties already routed in earlier runs (resume support)."""
+def load_results() -> tuple[dict[str, dict], set[str]]:
+    """Counties already routed in earlier runs (resume support), and which were already retried.
+
+    Later lines win, so a retry line replaces the county's first result.
+    """
+    out, retried = {}, set()
     if not RESULTS.exists():
-        return {}
-    out = {}
+        return out, retried
     for line in RESULTS.read_text().splitlines():
         if line.strip():
             rec = json.loads(line)
             out[rec["geoid"]] = rec["seconds"]
-    return out
+            if rec.get("retry"):
+                retried.add(rec["geoid"])
+    return out, retried
+
+
+def all_unreachable(secs: dict) -> bool:
+    """True when ORS found no route to any town, usually because the start point
+    was snapped onto a road piece that isn't connected to the main network."""
+    return all(s is None for s in secs.values())
+
+
+def route_batches(client: OrsClient, geoids: list[str], starts: dict, snapped_t: dict,
+                  cands: dict, done: dict, retry: bool = False) -> None:
+    """Send matrix requests for `geoids` (about BATCH per request) and append results."""
+    with open(RESULTS, "a") as out:
+        i = 0
+        while i < len(geoids):
+            # Grow the batch up to BATCH counties while staying under MAX_PAIRS.
+            batch, dests = [], []
+            while i < len(geoids) and len(batch) < BATCH:
+                g = geoids[i]
+                new = sorted(set(dests) | cands[g])
+                if batch and (len(batch) + 1) * len(new) > MAX_PAIRS:
+                    break
+                batch.append(g); dests = new; i += 1
+            locations = [starts[g] for g in batch] + [snapped_t[u] for u in dests]
+            body = {"locations": locations, "sources": list(range(len(batch))),
+                    "destinations": list(range(len(batch), len(locations))), "metrics": ["duration"]}
+            resp = client.post("matrix", f"{BASE}/matrix/driving-car/json", body)
+            for row, g in enumerate(batch):
+                secs = {u: resp["durations"][row][col] for col, u in enumerate(dests) if u in cands[g]}
+                done[g] = secs
+                rec = {"geoid": g, "seconds": secs}
+                if retry:
+                    rec["retry"] = True
+                out.write(json.dumps(rec) + "\n")
+            out.flush()
+            if client.used["matrix"] % 25 == 0:
+                log.info("  %d counties routed this run (%d requests)", len(done), client.used["matrix"])
 
 
 def route(engine: Engine, states_fips: list[str]) -> dict[str, dict]:
-    """Route every county not yet in the results file; stop cleanly at the quota."""
-    done = load_results()
+    """Route every county not yet in the results file; stop cleanly at the quota.
+
+    Counties whose routes all came back empty get one retry from their original
+    (unsnapped) start point, since a bad snap is the usual cause.
+    """
+    done, retried = load_results()
     origins, cands, towns = shortlist(engine, states_fips)
     todo = [g for g in origins if g not in done]
-    if not todo:
+    stuck = [g for g in origins if g in done and g not in retried and all_unreachable(done[g])]
+    if not todo and not stuck:
         log.info("Drive times: all %d counties already routed (0 requests)", len(origins))
         return done
     client = OrsClient()
-    log.info("Drive times: %d counties to route, %d cached; today's matrix requests so far: %d",
-             len(todo), len(done), client.usage[client.today]["matrix"])
+    log.info("Drive times: %d counties to route, %d to retry, %d cached; today's matrix requests so far: %d",
+             len(todo), len(stuck), len(done), client.usage[client.today]["matrix"])
     try:
-        snapped_o = snap(client, "origins", {g: origins[g] for g in todo})
-        needed = sorted({u for g in todo for u in cands[g]})
+        needed = sorted({u for g in todo + stuck for u in cands[g]})
         snapped_t = snap(client, "towns", {u: towns[u] for u in needed})
-        with open(RESULTS, "a") as out:
-            i = 0
-            while i < len(todo):
-                # Grow the batch up to BATCH counties while staying under MAX_PAIRS.
-                batch, dests = [], []
-                while i < len(todo) and len(batch) < BATCH:
-                    g = todo[i]
-                    new = sorted(set(dests) | cands[g])
-                    if batch and (len(batch) + 1) * len(new) > MAX_PAIRS:
-                        break
-                    batch.append(g); dests = new; i += 1
-                locations = [snapped_o[g] for g in batch] + [snapped_t[u] for u in dests]
-                body = {"locations": locations, "sources": list(range(len(batch))),
-                        "destinations": list(range(len(batch), len(locations))), "metrics": ["duration"]}
-                resp = client.post("matrix", f"{BASE}/matrix/driving-car/json", body)
-                for row, g in enumerate(batch):
-                    secs = {u: resp["durations"][row][col] for col, u in enumerate(dests) if u in cands[g]}
-                    done[g] = secs
-                    out.write(json.dumps({"geoid": g, "seconds": secs}) + "\n")
-                out.flush()
-                if client.used["matrix"] % 25 == 0:
-                    log.info("  %d/%d counties routed this run (%d requests)", len(done), len(origins), client.used["matrix"])
+        if todo:
+            snapped_o = snap(client, "origins", {g: origins[g] for g in todo})
+            route_batches(client, todo, snapped_o, snapped_t, cands, done)
+            stuck += [g for g in todo if all_unreachable(done[g])]
+        if stuck:
+            log.info("Retrying %d counties with no reachable towns from their unsnapped start points", len(stuck))
+            route_batches(client, stuck, {g: list(origins[g]) for g in stuck}, snapped_t, cands, done, retry=True)
+            still = [g for g in stuck if all_unreachable(done[g])]
+            log.info("  retry fixed %d of %d; still unroutable: %s", len(stuck) - len(still), len(stuck), still or "none")
     except QuotaReached as exc:
         log.warning("Stopping cleanly: %s. %d of %d counties routed; run again tomorrow to finish.",
                     exc, len([g for g in origins if g in done]), len(origins))
