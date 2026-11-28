@@ -34,7 +34,7 @@ from pipeline.download import RAW_DIR
 
 log = logging.getLogger(__name__)
 
-BASE = "https://api.openrouteservice.org/v2"
+BASE = "https://api.heigit.org/openrouteservice/v2"  # moved from api.openrouteservice.org (shut off Nov 2026)
 CACHE = RAW_DIR / "ors"
 RESULTS = CACHE / "matrix_results.jsonl"   # one line per county: {"geoid", "seconds": {uace: s|null}}
 USAGE = CACHE / "usage.json"               # {"YYYY-MM-DD": {"matrix": n, "snap": n}}
@@ -191,7 +191,7 @@ def route(engine: Engine, states_fips: list[str]) -> dict[str, dict]:
                 locations = [snapped_o[g] for g in batch] + [snapped_t[u] for u in dests]
                 body = {"locations": locations, "sources": list(range(len(batch))),
                         "destinations": list(range(len(batch), len(locations))), "metrics": ["duration"]}
-                resp = client.post("matrix", f"{BASE}/matrix/driving-car", body)
+                resp = client.post("matrix", f"{BASE}/matrix/driving-car/json", body)
                 for row, g in enumerate(batch):
                     secs = {u: resp["durations"][row][col] for col, u in enumerate(dests) if u in cands[g]}
                     done[g] = secs
