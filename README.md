@@ -35,6 +35,10 @@ make serve                   # http://localhost:8000
 | 9, 11 Farmland value, small farms | [USDA NASS Census of Agriculture](https://www.nass.usda.gov/datasets) | 2022 | county | Public domain |
 | 10 Hazards | [FEMA National Risk Index](https://www.fema.gov/about/openfema/data-sets/national-risk-index-data) v1.20 | Dec 2025 | county | Public domain |
 | 12 Income tax | Static table in `sql/income_tax.sql` | 2026 | state | n/a |
+| Internet, healthcare, air, water | [County Health Rankings & Roadmaps](https://www.countyhealthrankings.org/) 2025, University of Wisconsin Population Health Institute | 2025 release | county | Free with attribution |
+| Property tax, demographics, race/ethnicity (view only) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
+| Drought | [U.S. Drought Monitor](https://droughtmonitor.unl.edu/), National Drought Mitigation Center / USDA / NOAA | 2001-2025 weekly | county | Public domain (credit NDMC) |
+| Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
 
 ## Limitations
