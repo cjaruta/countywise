@@ -27,6 +27,7 @@ pipeline: env dirs  ## Download, load, score, export. Example: make pipeline STA
 check: env  ## Sanity checks on the database and exported files
 	uv run python -m pipeline.check
 	@for f in web/*.js; do node --check $$f || exit 1; echo "[ok] $$f parses (node --check)"; done
+	@node tools/check_search.js
 
 serve:  ## Serve web/ at http://localhost:8000 (with HTTP Range support for PMTiles)
 	uv run python tools/serve.py $(PORT) web

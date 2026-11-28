@@ -1,0 +1,66 @@
+// make check: the "describe what you want" search reads known sentences correctly.
+// Each case runs a sentence through HS.parseQuery + HS.applyQuery (the same code the
+// browser runs) and checks the settings it produces. Fast: no data files needed.
+const fs = require("fs");
+const vm = require("vm");
+
+const ctx = {};
+vm.createContext(ctx);
+vm.runInContext(["scoring.js", "parse.js"].map((f) => fs.readFileSync(`web/${f}`, "utf8")).join("\n") + "\n;globalThis.HS_ = HS;", ctx);
+const HS = ctx.HS_;
+
+/** Settings for a sentence, plus helpers to read them. */
+function run(text) {
+  const { actions, unmatched } = HS.parseQuery(text);
+  const { settings } = HS.applyQuery(actions);
+  const crit = (id) => settings.criteria.find((c) => c.id === id);
+  return {
+    unmatched,
+    weight: (id) => crit(id).weight,
+    req: (id, slot = 0) => (HS.isActive(crit(id).parts[slot]) ? crit(id).parts[slot].require : null),
+    metric: (id) => crit(id).parts[0].metric,
+    states: () => (HS.isActive(crit("location").parts[0]) ? crit("location").parts[0].require.states : []),
+  };
+}
+
+const CASES = [
+  ["East Coast, very close to a city, lots of sun, very low property tax", (r) =>
+    r.states().length === 15 && r.weight("near_city") === 10 && r.req("near_city")?.max === 60 &&
+    r.weight("solar") === 10 && r.req("solar")?.min === 2.4 && r.req("property_tax")?.max === 1],
+  ["within an hour of a major city, median house under $300k", (r) =>
+    r.req("near_city")?.max === 60 && r.metric("near_city") === "drive_min_250k" && r.req("cost", 0)?.max === 300000],
+  ["homes under 250k", (r) => r.req("cost", 0)?.max === 250000],
+  ["farmland under $4,000 an acre", (r) => r.req("cost", 1)?.max === 4000 && !r.req("cost", 0)],
+  ["at least 40 inches of rain and 180 frost-free days", (r) => r.req("rain")?.min === 40 && r.req("growing")?.min === 180],
+  ["within 20 minutes of a town for groceries", (r) => r.req("remote")?.max === 20 && !r.req("near_city")],
+  ["somewhat sunny", (r) => r.weight("solar") === 6 && !r.req("solar")],
+  ["sunny", (r) => r.weight("solar") === 7],
+  ["I don't care about crime", (r) => r.weight("crime") === 0],
+  ["fast internet for remote work", (r) => r.weight("internet") === 7 && r.weight("rural") === HS.defaultSettings().criteria.find((c) => c.id === "rural").weight],
+  ["rural and quiet", (r) => r.weight("rural") === 7],
+  ["far from any big city", (r) => r.weight("near_city") === 0 && r.weight("rural") >= 7],
+  ["no income tax", (r) => r.weight("tax") === 7],
+  ["must have no state income tax", (r) => r.weight("tax") === 10 && r.req("tax") !== null],
+  ["low taxes", (r) => r.weight("property_tax") === 7 && r.weight("tax") === 7],
+  ["Tennessee or Kentucky", (r) => r.states().join() === "KY,TN"],
+  ["West Virginia", (r) => r.states().join() === "WV"],
+  ["the Pacific Northwest", (r) => r.states().join() === "ID,OR,WA"],
+  ["anywhere but Texas or California", (r) => r.states().length === HS.STATES.length - 2 && !r.states().includes("TX")],
+  ["the South, not in Florida", (r) => r.states().length === 16 && !r.states().includes("FL")],
+  ["near a small city", (r) => r.metric("near_city") === "drive_min_50k" && r.weight("near_city") === 7],
+  ["good soil, long growing season, safe from floods", (r) =>
+    r.weight("soil") === 7 && r.weight("growing") === 7 && r.weight("hazard") === 7 && r.weight("crime") !== 7],
+  ["close to an airport", (r) => r.unmatched.join(" ").includes("airport")],
+];
+
+let failed = 0;
+for (const [text, ok] of CASES) {
+  let pass = false;
+  try { pass = ok(run(text)); } catch (e) { pass = false; }
+  if (!pass) failed++;
+  console.log(`${pass ? "[ok]" : "[FAIL]"} search: "${text}"`);
+}
+if (failed) {
+  console.log(`${failed} search check(s) failed.`);
+  process.exit(1);
+}

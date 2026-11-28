@@ -81,7 +81,7 @@
     washington: "WA", wisconsin: "WI", wyoming: "WY",
     "the carolinas": ["NC", "SC"], carolinas: ["NC", "SC"], "the dakotas": ["ND", "SD"], dakotas: ["ND", "SD"],
   }).sort((a, b) => b[0].length - a[0].length);
-  const EXCLUDE = /\b(not in|outside( of)?|except( for)?|excluding|other than|anywhere but|no)\s+$/;
+  const EXCLUDE = /\b(not( in)?|outside( of)?|except( for)?|excluding|other than|no)\s+$/;
 
   // Words that carry no meaning on their own; anything else left over is reported as "didn't catch".
   const STOP = new Set(("looking look looks want wanted wants i i'm im id i'd we a an the county counties place places area areas " +
@@ -92,9 +92,9 @@
     "could should so there thing things access quality small big large major minutes minute hour hours mins min hr hrs " +
     "mile miles out from able go going will just only fairly pretty kind sort type types lots of tons loads ideally " +
     "something anywhere everywhere state states also yet still even all any many few etc ok okay think need needs must " +
-    "has have having fast quick land speed reliable").split(/\s+/));
+    "has have having fast quick land speed reliable acre acres per excluding except outside other than but").split(/\s+/));
 
-  const CLAUSE_SPLIT = /,|;|\.(?!\d)|\band\b|\bbut\b|\bthat\b|\bwhich\b|\bwhere\b|\bwith\b|\bplus\b|\balso\b/;
+  const CLAUSE_SPLIT = /,(?!\d{3})|;|\.(?!\d)|\band\b|\bbut\b|\bthat\b|\bwhich\b|\bwhere\b|\bwith\b|\bplus\b|\balso\b/;
 
   /** Turn "$300k", "300,000", "1.5 million" into a number. */
   function money(numText, unit) {
@@ -153,29 +153,40 @@
    */
   HS.parseQuery = (text) => {
     const actions = [], unmatched = [];
-    const lower = ` ${text.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9$%,.;'"+\- ]/g, " ")} `;
+    let listExcluded = false;   // "not in Texas, California or Florida": the exclusion carries along a list of places
+    const lower = ` ${text.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9$%,.;'"+\- ]/g, " ")} `
+      // "but" splits clauses, so keep these exclusions attached to their places.
+      .replace(/\banywhere (but|except)\b/g, "excluding").replace(/\bbut not\b/g, ", not");
     for (let clause of lower.split(CLAUSE_SPLIT)) {
       if (!clause.trim()) continue;
       const raw = clause, original = clause.trim();
       const strength = IGNORE.test(clause) ? "ignore" : STRONG.test(clause) ? "strong" : MILD.test(clause) ? "mild" : "plain";
 
-      // 1. Places: regions, then state names; a preceding "not in / outside / except" makes it an exclusion.
-      const place = { include: [], exclude: [], region: null, phrases: [] };
-      const takePlace = (m, states, region) => {
-        const excluded = EXCLUDE.test(clause.slice(0, m.index));
-        (excluded ? place.exclude : place.include).push(...states);
-        if (!excluded && region) place.region = place.region === null ? region : "mixed";
-        place.phrases.push((excluded ? "not " : "") + m[0].trim());
-        clause = blank(clause, m.index, m.index + m[0].length);
-      };
+      // 1. Places: find regions and state names (blanking each so "west virginia" can't also be
+      //    "virginia"), then read them in sentence order. "not in / outside / except / anywhere but"
+      //    before a place excludes it, and the exclusion carries along a list ("Texas or California").
+      const hits = [];
       for (const [region, re] of REGION_WORDS) {
         const m = clause.match(re);
-        if (m) takePlace(m, HS.REGIONS[region].states, region);
+        if (m) { hits.push({ m, states: HS.REGIONS[region].states, region }); clause = blank(clause, m.index, m.index + m[0].length); }
       }
       for (const [name, abbr] of STATE_NAMES) {
         const m = clause.match(new RegExp(`\\b${name}\\b`));
-        if (m) takePlace(m, [].concat(abbr), null);
+        if (m) { hits.push({ m, states: [].concat(abbr), region: null }); clause = blank(clause, m.index, m.index + m[0].length); }
       }
+      hits.sort((a, b) => a.m.index - b.m.index);
+      const place = { include: [], exclude: [], region: null, phrases: [] };
+      let lastEnd = 0;
+      for (const { m, states, region } of hits) {
+        const gap = raw.slice(lastEnd, m.index);
+        const excluded = EXCLUDE.test(raw.slice(0, m.index)) || (listExcluded && /^\s*(or|nor)?\s*$/.test(gap));
+        listExcluded = excluded;
+        lastEnd = m.index + m[0].length;
+        (excluded ? place.exclude : place.include).push(...states);
+        if (!excluded && region) place.region = place.region === null ? region : "mixed";
+        place.phrases.push((excluded ? "not " : "") + m[0].trim());
+      }
+      if (!hits.length) listExcluded = false;
       if (place.phrases.length) actions.push({ kind: "place", include: place.include, exclude: place.exclude,
         region: typeof place.region === "string" && place.region !== "mixed" ? place.region : null, phrase: place.phrases.join(", ") });
 
@@ -214,6 +225,8 @@
         // A number stands in for the bare criterion word ("homes under $300k" needs no extra "cost" weight).
         const i = found.findIndex((f) => f.id === target[0]);
         if (i >= 0) found[i].covered = true;
+        // "farmland under $4,000" is about price, not soil.
+        if (target[0] === "cost" && target[1] === 1) found.forEach((f) => { if (f.id === "soil" && /farmland|land/.test(f.text)) f.covered = true; });
       }
 
       // 5. Criteria weights from strength words.
