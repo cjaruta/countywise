@@ -140,28 +140,59 @@ function recompute() {
   if (view) paintSingle(); else paintTotal();
   renderTopList();
   renderFilterCount();
+  renderRemaining();
   updateCards();
   if (selectedId) renderDetails(selectedId);
 }
 
-/** Total view: weighted total in greens; counties ruled out are light gray. */
+const ABSOLUTE_BREAKS = [40, 55, 70, 85];       // fixed bands for the "Absolute" color option
+const SURVIVOR_COLOR = "#31a354";               // eliminate mode: one color for "still in"
+const FADED = "#f6f6f6";                        // passing, but outside "highlight top N"
+
+const MODE_HELP = {
+  rank: "Every county gets a weighted score; nothing is removed except by filters and must-haves.",
+  eliminate: "Importance becomes a cutoff: 1 = none, each step +10, 10 = must score 90+. Counties below any cutoff are removed. No data never eliminates.",
+  hybrid: "Cutoffs remove counties first (as in Eliminate), then the survivors are ranked by weighted score.",
+};
+
+/** Total view: depends on mode, color scale, and "highlight top N". */
 function paintTotal() {
-  const shown = [];
+  const survivors = Object.entries(results).filter(([, r]) => r.passes && r.total !== null);
+  const topIds = settings.topN > 0
+    ? new Set([...survivors].sort((a, b) => b[1].total - a[1].total).slice(0, settings.topN).map(([g]) => g))
+    : null;
   for (const [geoid, r] of Object.entries(results)) {
-    setState(geoid, { total: r.total ?? 0, nodata: r.total === null, filtered: !r.passes });
-    if (r.passes && r.total !== null) shown.push(r.total);
+    setState(geoid, {
+      total: r.total ?? 0, nodata: r.total === null, filtered: !r.passes,
+      faded: !!topIds && r.passes && r.total !== null && !topIds.has(geoid),
+    });
   }
-  const breaks = shown.length ? quantileBreaks(shown, TOTAL_COLORS.length) : [20, 40, 60, 80];
+  const shown = survivors.filter(([g]) => !topIds || topIds.has(g)).map(([, r]) => r.total);
+  const single = settings.mode === "eliminate";
+  const absolute = settings.colorScale === "absolute";
+  const breaks = absolute ? ABSOLUTE_BREAKS : shown.length ? quantileBreaks(shown, TOTAL_COLORS.length) : [20, 40, 60, 80];
+  const color = single ? SURVIVOR_COLOR : stepOn("total", TOTAL_COLORS, breaks);
   map.setPaintProperty("county-fill", "fill-color", ["case",
     ["boolean", ["feature-state", "filtered"], false], GRAY_FILTERED,
     ["boolean", ["feature-state", "nodata"], false], GRAY_NODATA,
-    stepOn("total", TOTAL_COLORS, breaks)]);
+    ["boolean", ["feature-state", "faded"], false], FADED,
+    color]);
+
   const el = document.getElementById("legend");
-  if (!shown.length) { el.innerHTML = "<div class='title'>No counties pass your filters and must-haves</div>"; return; }
-  const edges = [Math.min(...shown), ...breaks, Math.max(...shown)];
-  el.innerHTML = `<div class="title">Your total score (0-100), 5 equal groups</div>` +
-    TOTAL_COLORS.map((c, i) => legendRow(c, `${Math.round(edges[i])} to ${Math.round(edges[i + 1])}`)).join("") +
-    legendRow(GRAY_FILTERED, "Ruled out by filters or must-haves") +
+  if (!shown.length) { el.innerHTML = "<div class='title'>No counties left: loosen a cutoff, must-have, or filter</div>"; return; }
+  let rows;
+  if (single) {
+    rows = legendRow(SURVIVOR_COLOR, `Survives every cutoff (${survivors.length})`);
+  } else {
+    const lo = absolute ? 0 : Math.min(...shown), hi = absolute ? 100 : Math.max(...shown);
+    const edges = [lo, ...breaks, hi];
+    rows = TOTAL_COLORS.map((c, i) => legendRow(c, `${Math.round(edges[i])} to ${Math.round(edges[i + 1])}`)).join("");
+  }
+  const title = single ? "Eliminate mode" :
+    `${settings.mode === "hybrid" ? "Hybrid: survivors ranked" : "Your total score"} (0-100), ${absolute ? "fixed bands" : "5 equal groups"}`;
+  el.innerHTML = `<div class="title">${title}</div>${rows}` +
+    (topIds ? legendRow(FADED, `Passes, but outside your top ${settings.topN}`) : "") +
+    legendRow(GRAY_FILTERED, settings.mode === "rank" ? "Ruled out by filters or must-haves" : "Eliminated (cutoffs, must-haves, filters)") +
     legendRow(GRAY_NODATA, "Not enough data");
 }
 
@@ -288,9 +319,28 @@ function criterionCard(crit) {
   return card;
 }
 
+/** "N of 3,109 counties remain" under the mode controls. */
+function renderRemaining() {
+  const all = Object.values(results);
+  const left = all.filter((r) => r.passes && r.total !== null).length;
+  document.getElementById("remaining").textContent =
+    `${left.toLocaleString()} of ${all.length.toLocaleString()} counties ${settings.mode === "rank" ? "in play" : "remain"}`;
+  document.getElementById("mode-help").textContent = MODE_HELP[settings.mode];
+}
+
+/** How many counties each criterion's cutoff removes on its own (eliminate/hybrid). */
+function cutCounts() {
+  const counts = {};
+  for (const c of settings.criteria) counts[c.id] = 0;
+  for (const r of Object.values(results)) for (const id of r.cutFail) counts[id]++;
+  return counts;
+}
+
 /** Refresh what depends on settings: shares, summaries, on/off look, active map button. */
 function updateCards() {
   const shares = HS.shares(settings);
+  const cutting = settings.mode !== "rank";
+  const cuts = cutting ? cutCounts() : {};
   for (const crit of settings.criteria) {
     const card = document.querySelector(`.crit[data-id="${crit.id}"]`);
     if (!card) continue;
@@ -301,6 +351,14 @@ function updateCards() {
     const must = crit.must.on && crit.enabled ? ` Must score ${crit.must.min}+.` : "";
     card.querySelector(".summary").textContent =
       crit.parts.map((p) => (crit.parts.length > 1 ? `${p.label}: ` : "") + HS.describePart(p)).join("; ") + "." + must;
+    let cut = card.querySelector(".cut");
+    if (!cut) { cut = document.createElement("div"); cut.className = "cut"; card.querySelector(".summary").after(cut); }
+    cut.textContent = cutting && crit.enabled
+      ? (HS.cutoff(crit) > 0
+          ? (HS.isYesNo(crit) ? `Deal-breaker: removes ${cuts[crit.id].toLocaleString()} counties` :
+             `Cutoff: must score ${HS.cutoff(crit)}+ · removes ${cuts[crit.id].toLocaleString()} counties on its own`)
+          : HS.isYesNo(crit) ? `Cutoff: none until importance ${HS.BOOL_CUT_AT} (yes/no criterion)` : "Cutoff: none (importance 1)")
+      : "";
   }
 }
 
@@ -369,9 +427,24 @@ function curveEditor(part) {
     <span class="hint">Straight lines between points; flat beyond the ends.</span></div>`;
 }
 
+/** Put the mode/color/top-N controls in sync with settings (on load and after reset). */
+function syncModeControls() {
+  document.getElementById("mode").value = settings.mode;
+  document.getElementById("color-scale").value = settings.colorScale;
+  document.getElementById("top-n").value = settings.topN;
+}
+document.getElementById("mode").addEventListener("change", (e) => { settings.mode = e.target.value; schedule(); });
+document.getElementById("color-scale").addEventListener("change", (e) => { settings.colorScale = e.target.value; schedule(); });
+document.getElementById("top-n").addEventListener("change", (e) => {
+  const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
+  settings.topN = n; e.target.value = n; schedule();
+});
+syncModeControls();
+
 document.getElementById("reset").addEventListener("click", () => {
   settings = HS.defaultSettings();
   view = null;
+  syncModeControls();
   buildCriteriaUI();
   buildFiltersUI();
   schedule();
@@ -442,7 +515,8 @@ function renderDetails(geoid) {
       ? null : (HS.effectiveWeight(c) * s) / weightSum;
     const raws = c.parts.map((p) => `<div class="raw">${p.label}: <b>${fmtValue(p, county.raw[p.metric])}</b></div>`).join("") +
       (c.extra || []).map((x) => `<div class="raw">${x.label}: <b>${county.raw[x.field] ?? "no data"}</b></div>`).join("");
-    const failed = r.mustFail.includes(c.id) ? ` <span class="filtered">below must-have ${c.must.min}</span>` : "";
+    const failed = r.mustFail.includes(c.id) ? ` <span class="filtered">below must-have ${c.must.min}</span>`
+      : r.cutFail.includes(c.id) ? ` <span class="filtered">below cutoff ${HS.cutoff(c)}</span>` : "";
     return `<div class="drow ${c.enabled ? "" : "off"}">
       <div class="top"><span class="cname">${c.label}${failed}</span>
         <span class="nums">score ${fmtScore(s)} · ${c.enabled
@@ -454,7 +528,7 @@ function renderDetails(geoid) {
     <h2>${names[geoid]}</h2>
     <div class="total">Total: <b>${r.total === null
       ? `not enough data (${r.nScores} of ${r.needed} needed)` : Math.round(r.total) + " / 100"}</b></div>
-    ${r.passes ? "" : `<div class="filtered">Ruled out by your ${r.mustFail.length ? "must-haves" : "filters"}.</div>`}
+    ${r.passes ? "" : `<div class="filtered">Ruled out by your ${r.mustFail.length ? "must-haves" : r.cutFail.length ? "cutoffs" : "filters"}.</div>`}
     ${rows}
     <p class="hint">Bar = 0-100 score for that criterion. Points = its share of the total.
     Percentile scores are relative to all loaded counties.</p>`;
@@ -499,7 +573,7 @@ function tooltipText(id) {
     const part = crit.parts.find((p) => p.metric === view.part);
     return `${part.label}: ${fmtValue(part, counties[id].raw[view.part])}`;
   }
-  if (!r.passes) return "ruled out";
+  if (!r.passes) return settings.mode === "rank" ? "ruled out" : "eliminated";
   return r.total === null ? "not enough data" : `score ${Math.round(r.total)}`;
 }
 

@@ -21,11 +21,23 @@
     </nav>
 
     <section id="tab-scoring" class="tab-body">
-      <div class="toolbar">
-        <span class="hint">Checkbox = does it matter to you. Importance 1-10: each step doubles its pull.
-          "Map" shows just that criterion. "How it's scored" sets what good means and must-haves.</span>
+      <div class="modebar">
+        <label>Mode <select id="mode">
+          <option value="rank">Rank: weighted score</option>
+          <option value="eliminate">Eliminate: cutoffs only</option>
+          <option value="hybrid">Hybrid: eliminate, then rank</option>
+        </select></label>
         <button id="reset" class="small">Reset to defaults</button>
       </div>
+      <p id="mode-help" class="hint"></p>
+      <div class="modebar">
+        <label>Colors <select id="color-scale">
+          <option value="relative">Relative (5 equal groups)</option>
+          <option value="absolute">Absolute (fixed 0-100)</option>
+        </select></label>
+        <label>Highlight top <input id="top-n" type="number" min="0" step="5" value="0"> <span class="hint">(0 = all)</span></label>
+      </div>
+      <p id="remaining" class="remaining"></p>
       <div id="criteria"></div>
     </section>
 

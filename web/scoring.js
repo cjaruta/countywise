@@ -130,7 +130,27 @@ HS.DEFAULT_FILTERS = [
 /** Deep copy of plain data (settings are plain objects and arrays). */
 HS.clone = (x) => JSON.parse(JSON.stringify(x));
 
-HS.defaultSettings = () => ({ version: 2, criteria: HS.clone(HS.DEFAULT_CRITERIA), filters: HS.clone(HS.DEFAULT_FILTERS) });
+// Scoring modes (all use the same sub-scores):
+//   rank      - weighted total; every county stays on the map (the original system)
+//   eliminate - importance sets a cutoff each county must clear: 1 = none,
+//               +10 per step, 10 = must score 90+. Survivors are just "in".
+//   hybrid    - eliminate first, then rank the survivors by weighted total
+// A county with NO data for a criterion is not eliminated by it (nothing to judge).
+// Yes/no criteria (income tax) score only 0 or 100, so ANY cutoff would remove
+// every "no" county; they only cut at importance 8+ ("deal-breaker").
+HS.MODES = ["rank", "eliminate", "hybrid"];
+HS.BOOL_CUT_AT = 8;
+HS.isYesNo = (crit) => crit.parts.every((p) => p.mode === "bool");
+HS.cutoff = (crit) => {
+  if (!crit.enabled) return 0;
+  if (HS.isYesNo(crit)) return crit.importance >= HS.BOOL_CUT_AT ? 50 : 0;
+  return 10 * (crit.importance - 1);
+};
+
+HS.defaultSettings = () => ({
+  version: 2, mode: "rank", colorScale: "relative", topN: 0,
+  criteria: HS.clone(HS.DEFAULT_CRITERIA), filters: HS.clone(HS.DEFAULT_FILTERS),
+});
 
 /** Straight-line interpolation through [x, y] points; flat beyond the ends. Same as SQL piecewise(). */
 HS.piecewise = (x, curve) => {
@@ -189,17 +209,18 @@ HS.shares = (settings) => {
 
 /**
  * Score one county with the given settings.
- * Returns { subs, total, nScores, needed, passes, mustFail }.
+ * Returns { subs, total, nScores, needed, passes, mustFail, cutFail }.
  * - subs: every criterion's 0-100 sub-score (also for switched-off ones, so
  *   their map view still works), or null for no data.
  * - total: effective-weighted average of switched-on sub-scores that exist
  *   (missing ones' weight is shared out), or null if the county has data for
  *   fewer than 2/3 of the switched-on criteria.
- * - passes: false if any filter or must-have rules the county out.
+ * - passes: false if any filter, must-have, or (eliminate/hybrid mode) cutoff rules it out.
  */
 HS.scoreCounty = (settings, county) => {
   const subs = {};
-  const mustFail = [];
+  const mustFail = [], cutFail = [];
+  const cutting = settings.mode === "eliminate" || settings.mode === "hybrid";
   let sum = 0, weights = 0, nScores = 0, nOn = 0;
   for (const crit of settings.criteria) {
     const s = HS.criterionScore(crit, county);
@@ -207,6 +228,7 @@ HS.scoreCounty = (settings, county) => {
     if (!crit.enabled) continue;
     nOn++;
     if (crit.must && crit.must.on && (s === null || s < crit.must.min)) mustFail.push(crit.id);
+    if (cutting && s !== null && s < HS.cutoff(crit)) cutFail.push(crit.id);
     if (s === null) continue;
     nScores++;
     const w = HS.effectiveWeight(crit);
@@ -215,14 +237,17 @@ HS.scoreCounty = (settings, county) => {
   }
   const needed = Math.ceil(HS.MIN_SHARE * nOn);
   const total = nOn > 0 && nScores >= needed && weights > 0 ? sum / weights : null;
-  const passes = mustFail.length === 0 && HS.passesFilters(settings.filters, county);
-  return { subs, total, nScores, needed, passes, mustFail };
+  const passes = mustFail.length === 0 && cutFail.length === 0 && HS.passesFilters(settings.filters, county);
+  return { subs, total, nScores, needed, passes, mustFail, cutFail };
 };
 
 /** Merge saved settings onto current defaults by id, so new criteria/fields still appear. */
 HS.mergeSettings = (saved) => {
   const base = HS.defaultSettings();
   if (!saved || saved.version !== base.version) return base;
+  if (HS.MODES.includes(saved.mode)) base.mode = saved.mode;
+  if (["relative", "absolute"].includes(saved.colorScale)) base.colorScale = saved.colorScale;
+  if (Number.isInteger(saved.topN) && saved.topN >= 0) base.topN = saved.topN;
   for (const crit of base.criteria) {
     const s = (saved.criteria || []).find((c) => c.id === crit.id);
     if (!s) continue;
