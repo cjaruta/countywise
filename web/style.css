@@ -155,3 +155,22 @@ svg.hist line.limit { stroke: #222; stroke-width: 1.5; vector-effect: non-scalin
 svg.hist line.limit.preview { stroke-dasharray: 3 2; stroke: #777; }
 .hist-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
 .hist-note { font-size: 12px; color: #444; margin: 2px 0 4px; }
+
+/* M7 step 3: What's cutting */
+.cut-panel { border: 1px solid #f0d9b5; background: #fffaf2; border-radius: 6px; padding: 8px 10px; margin: 6px 0 10px; }
+.cut-title { font-weight: 700; margin-bottom: 4px; }
+.frow { display: grid; grid-template-columns: 1fr 70px 44px; gap: 6px; align-items: center; font-size: 12px; margin: 2px 0; }
+.frow .flabel { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fbar { height: 8px; background: #eee; border-radius: 4px; overflow: hidden; }
+.fbar span { display: block; height: 100%; background: var(--accent); }
+.fnum { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.cut-table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+.cut-table th { text-align: left; font-weight: 600; color: var(--muted); border-bottom: 1px solid var(--border); }
+.cut-table td { padding: 3px 2px; border-bottom: 1px solid #f1e6d4; vertical-align: top; }
+.cut-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.cut-table .strong { font-weight: 700; color: #8a4b00; }
+.near summary { font-size: 12px; cursor: pointer; margin-top: 4px; }
+.near-list { padding-left: 20px; margin: 4px 0; font-size: 12px; }
+.near-list li { cursor: pointer; margin: 3px 0; }
+.near-list li:hover b { text-decoration: underline; }
+.near-list .score { float: right; color: var(--muted); }

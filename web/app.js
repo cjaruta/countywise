@@ -149,6 +149,7 @@ function recompute() {
   if (view) paintSingle(); else paintTotal();
   renderTopList();
   renderRemaining();
+  renderCutting();
   updateCards();
   if (selectedId) renderDetails(selectedId);
 }
@@ -405,6 +406,87 @@ function renderRemaining() {
 /** Refresh what depends on settings: shares, summaries, on/off look, active map button. */
 function updateInfoButtons() {
   document.querySelectorAll("[data-info]").forEach((b) => b.classList.toggle("on", !!view && view.info && view.crit === b.dataset.info));
+}
+
+// ---------- "What's cutting": funnel, per-requirement table, near misses ----------
+
+const NEAR_MISS_SHOWN = 10;
+
+/** Does this county fail requirement `key` under the current missing-data policy? */
+const failsReq = (r, key) => r.fails.includes(key) || (settings.missing === "drop" && r.unknown.includes(key));
+
+/** How far a near miss is off its limit, in words ("over by 40 per 100k"). */
+function missText(part, county) {
+  if (part.mode === "bool") return HS.describeRequire(part).replace("Must be: ", "needs: ");
+  const v = county.raw[part.metric];
+  const by = HS.missBy(part, county);
+  const over = part.require.max !== null && v > part.require.max;
+  // One extra digit, so 24.96 in vs a 25 in limit doesn't read as "25, under by 0".
+  const fine = { ...part, digits: (part.digits ?? 2) + 1 };
+  return `${fmtValue(fine, v)}, ${over ? "over" : "under"} by ${fmtValue(fine, roundNice(by))}`;
+}
+
+function renderCutting() {
+  const el = document.getElementById("cutting");
+  const reqs = analysis.reqs;
+  if (!reqs.length) { el.innerHTML = ""; return; }
+  const entries = Object.entries(results);
+  // Funnel: apply requirements biggest-first, counting what is left after each.
+  const order = [...reqs].sort((a, b) => b.removes - a.removes);
+  let left = entries;
+  const steps = order.map((q) => {
+    left = left.filter(([, r]) => !failsReq(r, q.key));
+    return { q, left: left.length };
+  });
+  const n = entries.length;
+  const bar = (count) => `<span class="fbar"><span style="width:${(100 * count) / n}%"></span></span>`;
+  const funnel = `<div class="frow"><span class="flabel">All counties</span>${bar(n)}<span class="fnum">${n.toLocaleString()}</span></div>` +
+    steps.map(({ q, left: c }) => `<div class="frow"><span class="flabel">${HS.describeRequire(q.part)}</span>${bar(c)}<span class="fnum">${c.toLocaleString()}</span></div>`).join("");
+  const rows = order.map((q) => `<tr>
+      <td>${HS.describeRequire(q.part)}</td>
+      <td class="num">${q.removes.toLocaleString()}</td>
+      <td class="num ${q.onlyThis ? "strong" : ""}">${q.onlyThis.toLocaleString()}</td>
+      <td class="num">${q.unknown ? q.unknown.toLocaleString() : ""}</td>
+      <td><button class="small req-off" data-key="${q.key}">Turn off</button></td></tr>`).join("");
+  // Near misses: best match scores first, since those are the ones worth relaxing for.
+  const misses = analysis.nearMisses
+    .map((m) => ({ ...m, total: results[m.geoid].total }))
+    .sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
+  const reqByKey = Object.fromEntries(reqs.map((q) => [q.key, q]));
+  const missRows = misses.slice(0, NEAR_MISS_SHOWN).map((m) => {
+    const q = reqByKey[m.key];
+    return `<li data-geoid="${m.geoid}"><b>${names[m.geoid]}</b> <span class="score">${m.total === null ? "-" : Math.round(m.total)}</span>
+      <div class="hint">${q.crit.label}: ${missText(q.part, counties[m.geoid])}</div></li>`;
+  }).join("");
+  el.innerHTML = `<div class="cut-panel">
+    <div class="cut-title">What's cutting</div>
+    <div class="funnel">${funnel}</div>
+    <table class="cut-table"><thead><tr><th>Requirement</th><th class="num">Removes</th>
+      <th class="num" title="Counties that fail only this requirement: they come back if you relax it">Only this</th>
+      <th class="num" title="Counties with no data for this measurement">No data</th><th></th></tr></thead>
+      <tbody>${rows}</tbody></table>
+    <p class="hint">"Only this" = counties that fail nothing else: they come back if you relax that one.
+      No data: ${settings.missing === "keep" ? "kept and flagged" : "ruled out"} (setting above).</p>
+    ${misses.length ? `<details class="near"><summary>Near misses: ${misses.length.toLocaleString()} counties fail exactly one requirement</summary>
+      <ol class="near-list">${missRows}</ol>
+      ${misses.length > NEAR_MISS_SHOWN ? `<p class="hint">Showing the ${NEAR_MISS_SHOWN} best-scoring.</p>` : ""}</details>` : ""}
+  </div>`;
+  const near = el.querySelector("details.near");
+  if (near) {
+    near.open = !!ui.nearOpen;
+    near.addEventListener("toggle", () => { ui.nearOpen = near.open; saveUi(); });
+  }
+  el.querySelectorAll(".req-off").forEach((b) => b.addEventListener("click", () => {
+    const q = reqByKey[b.dataset.key];
+    q.part.require.on = false;
+    buildCriteriaUI();   // re-draw the cards so the Require checkbox matches
+    schedule();
+  }));
+  el.querySelectorAll(".near-list li").forEach((li) => li.addEventListener("click", () => {
+    const g = li.dataset.geoid;
+    map.fitBounds(bboxes[g], { padding: 120, maxZoom: 7.5 });
+    select(g);
+  }));
 }
 
 const STATE_LABEL = { ignore: "ignored", prefer: "preferred", require: "required", both: "preferred + required" };
