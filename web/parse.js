@@ -32,6 +32,12 @@
   // "offgrid" = solar + soil + rain + rural; "age_old"/"age_young"/"rich"/"educated"/"families" set a
   // People criterion with a direction.
   const LEX = [
+    // Water. Region names ("East Coast", "Gulf Coast") are matched and blanked before this list.
+    ["great_lake", /great lakes?( shore(line)?| coast)?|lake (michigan|superior|huron|erie|ontario)( shore(line)?)?/],
+    ["coast", /\bcoast(al|line)?\b|\bbeach(es|front|y)?\b|\bocean(front|side|s)?\b|\bsea(side|shore|coast)?\b|\bshore(line)?\b|salt ?water|\bbay\b/],
+    ["lake", /\blakes?\b|lake(front|side|shore)|reservoirs?/],
+    ["river", /\brivers?\b|river(front|side)/],
+    ["water_area", /waterfront|water ?front|near (the |some )?water|on the water|lots of water|boat(s|ing)?|fishing|kayak\w*|canoe\w*|water ?sports?|swimming/],
     ["property_tax", /property tax(es)?( rates?| bills?)?|real estate tax(es)?|millage( rates?)?|tax(es)? on (homes?|property|land)/],
     ["tax", /(state )?income tax(es)?|no state tax(es)?|tax[- ]free states?|no income tax|state tax(es)?/],
     ["taxes", /\b(low|lower|lowest|no|cheap|minimal) tax(es)?\b|\btax(es)?\b|tax burden|tax friendly/],
@@ -178,12 +184,16 @@
     let listExcluded = false;   // "not in Texas, California or Florida": the exclusion carries along a list of places
     const lower = ` ${text.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9$%,.;'"+\- ]/g, " ")} `
       // "but" splits clauses, so keep these exclusions attached to their places.
-      .replace(/\banywhere (but|except)\b/g, "excluding").replace(/\bbut not\b/g, ", not");
+      .replace(/\banywhere (but|except)\b/g, "excluding").replace(/\bbut not\b/g, ", not")
+      // "Lake Michigan" is a Great Lake, not the state.
+      .replace(/\blake (michigan|superior|huron|erie|ontario)\b/g, "great lakes");
     for (let clause of lower.split(CLAUSE_SPLIT)) {
       if (!clause.trim()) continue;
       const raw = clause, original = clause.trim();
       // "not a lot of newcomers" / "not too many people" is a preference, not an intensifier.
-      const forStrength = clause.replace(/\bnot (a lot of|lots of|many|much|too( much| many)?|that|very|so)\b/g, " ");
+      // "Great Lakes" and "Great Plains" are names, not "great" as in important.
+      const forStrength = clause.replace(/\bnot (a lot of|lots of|many|much|too( much| many)?|that|very|so)\b/g, " ")
+        .replace(/\bgreat (lakes?|plains)\b/g, " ");
       const strength = IGNORE.test(clause) ? "ignore" : STRONG.test(forStrength) ? "strong" : MILD.test(forStrength) ? "mild"
         : HIGH.test(forStrength) ? "high" : "plain";
 

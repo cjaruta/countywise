@@ -65,6 +65,15 @@ const CASES = [
   ["important to have doctors nearby", (r) => r.weight("healthcare") === 8],
   ["peace and quiet, no hurricanes", (r) => r.weight("rural") === 7 && r.weight("hazard") === 7],
   ["close to an airport", (r) => r.unmatched.join(" ").includes("airport")],
+  // Water
+  ["on the coast", (r) => r.weight("coast") === 7 && r.states().length === 0],
+  ["beach house in Florida", (r) => r.weight("coast") === 7 && r.states().join() === "FL"],
+  ["must be on a lake", (r) => r.weight("lake") === 10 && r.req("lake") !== null],
+  ["Lake Michigan shoreline", (r) => r.weight("great_lake") === 7 && r.weight("coast") === 0],
+  ["East Coast with a big river and good fishing", (r) =>
+    r.states().length === 17 && r.weight("coast") === 0 && r.weight("river") === 7 && r.weight("water_area") === 8],
+  ["waterfront, no hurricanes", (r) => r.weight("water_area") === 7 && r.weight("hazard") === 7],
+  ["Gulf Coast, near the ocean", (r) => r.states().length === 5 && r.weight("coast") === 7],
 ];
 
 let failed = 0;

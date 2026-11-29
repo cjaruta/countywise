@@ -85,6 +85,16 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_10k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_50k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_100k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_250k text;
+-- Water & landscape (sql/water.sql)
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_water double precision;   -- Census AWATER share of total area
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS on_ocean boolean;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS on_great_lake boolean;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS has_lake boolean;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS has_river boolean;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ocean_name text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS great_lake_name text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS lake_name text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS river_name text;
 
 -- NOAA station normals, used only to validate our frost-free days grid.
 CREATE TABLE IF NOT EXISTS noaa_frost_stations (

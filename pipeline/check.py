@@ -120,6 +120,7 @@ RANGES = {
     "violent_per_100k": (0, 2500, 0.20),
     "property_per_100k": (0, 40000, 0.20),
     "crime_coverage_pct": (0, 100, 0.03),
+    "pct_water": (0, 100, 0),
 }
 # Drive times arrive from OpenRouteService over one or more days; check them
 # only once any exist (see check_drive).
@@ -238,6 +239,20 @@ def check_spec_spots(conn) -> None:
         ok(bal < 10 and aro > 70, f"spot: crime score Baltimore city {bal:.0f} (low) vs Aroostook ME {aro:.0f} (high)")
 
 
+def check_water(conn) -> None:
+    """Water theme: plausible counts, and well-known counties land on the right side."""
+    n = conn.execute(text("""SELECT count(*) FILTER (WHERE on_ocean), count(*) FILTER (WHERE on_great_lake),
+        count(*) FILTER (WHERE has_lake), count(*) FILTER (WHERE has_river) FROM county_metrics""")).one()
+    ok(150 <= n[0] <= 300 and 60 <= n[1] <= 120 and 300 <= n[2] <= 900 and 600 <= n[3] <= 1300,
+       f"water counts: ocean {n[0]}, Great Lakes {n[1]}, large lake {n[2]}, major river {n[3]}")
+    spots = {"25001": "on_ocean", "41007": "on_ocean", "17031": "on_great_lake",
+             "32003": "has_lake", "28149": "has_river", "29510": "has_river"}
+    bad = [g for g, col in spots.items()
+           if not conn.execute(text(f"SELECT {col} FROM county_metrics WHERE geoid = :g"), {"g": g}).scalar()]
+    inland = conn.execute(text("SELECT on_ocean FROM county_metrics WHERE geoid = '47155'")).scalar()  # Sevier TN
+    ok(not bad and inland is False, f"spot: coast/lake/river counties flagged, Sevier TN inland (misses: {bad})")
+
+
 def check_export(conn) -> None:
     """The web files exist and match the database."""
     for path in (SHAPES_PATH, OUT_PATH, METRICS_PATH):
@@ -275,6 +290,7 @@ def main() -> int:
             check_frost_vs_noaa(conn)
             check_solar_vs_power(conn)
             check_spec_spots(conn)
+            check_water(conn)
             check_export(conn)
     except Exception as exc:  # report any failure plainly, then fail the make target
         print(f"[FAIL] {exc}")

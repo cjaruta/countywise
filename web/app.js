@@ -231,7 +231,7 @@ function paintSingle() {
     breaks = [1, 2, 3, 4, 5, 6].map((i) => (100 * i) / 7);
     labels = classLabels([0, ...breaks, 100], (x) => Math.round(x));
   } else if (part.categorical) {
-    colors = ["#4daf4a", "#bdbdbd"]; // 0 = false/none (green), 1 = true (gray)
+    colors = part.catColors || ["#4daf4a", "#bdbdbd"]; // default: 0 = false/none (green), 1 = true (gray)
     breaks = [0.5];
     labels = part.categories || ["No state income tax", "Has a state income tax"];
   } else {

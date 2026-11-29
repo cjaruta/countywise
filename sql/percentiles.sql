@@ -41,6 +41,7 @@ WITH long AS (
         ('pct_with_children',   pct_with_children),
         ('primary_care_per_100k', primary_care_per_100k),
         ('pct_broadband',       pct_broadband),
+        ('pct_water',           pct_water),
         ('pm25',                pm25),
         ('drought_pct',         drought_pct),
         ('violent_per_100k',    violent_per_100k),

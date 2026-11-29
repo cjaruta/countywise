@@ -39,6 +39,9 @@ make serve                   # http://localhost:8000
 | Property tax, demographics, race/ethnicity (view only) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
 | Drought | [U.S. Drought Monitor](https://droughtmonitor.unl.edu/), National Drought Mitigation Center / USDA / NOAA | 2001-2025 weekly | county | Public domain (credit NDMC) |
 | Crime | [FBI Crime Data Explorer](https://cde.ucr.cjis.gov/) Return A master file (`master_files/reta/reta-2025.zip`); agency locations from the CDE API (free api.data.gov key) | 2025 | police agency, summed to county | Public domain (U.S. government work) |
+| Water (coast, Great Lakes) | [Census TIGER/Line coastline](https://www2.census.gov/geo/tiger/TIGER2025/COASTLINE/) | 2025 | lines | Public domain |
+| Water (lakes, rivers) | [Natural Earth](https://www.naturalearthdata.com/) 1:10m lakes, North America lakes, rivers | v5 | 1:10,000,000 | Public domain |
+| Water share | Census county ALAND / AWATER | 2025 | county | Public domain |
 | Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
 

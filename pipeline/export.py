@@ -56,6 +56,7 @@ RAW = {
     "primary_care_per_100k": 1, "pct_broadband": 1, "pm25": 1, "drought_pct": 2,
     "violent_per_100k": 0, "property_per_100k": 0, "crime_coverage_pct": 0,
     "drive_min_10k": 2, "drive_min_50k": 2, "drive_min_100k": 2, "drive_min_250k": 2,
+    "pct_water": 2,
 }
 SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
           "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score",
@@ -111,7 +112,10 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
         raw["nearest_town"] = _clean(row["nearest_town"])
         raw["has_income_tax"] = None if pd.isna(row["has_income_tax"]) else bool(row["has_income_tax"])
         raw["water_violation"] = None if pd.isna(row["water_violation"]) else bool(row["water_violation"] > 0)
-        for k in ("city_10k", "city_50k", "city_100k", "city_250k"):
+        for k in ("on_ocean", "on_great_lake", "has_lake", "has_river"):   # water yes/no
+            raw[k] = None if pd.isna(row[k]) else bool(row[k])
+        for k in ("city_10k", "city_50k", "city_100k", "city_250k",
+                  "ocean_name", "great_lake_name", "lake_name", "river_name"):
             raw[k] = _clean(row[k])
         p = pct_by.loc[geoid].dropna().round(2).to_dict() if geoid in pct_by.index else {}
         i = info.loc[geoid]
