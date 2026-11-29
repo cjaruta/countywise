@@ -1,4 +1,4 @@
-// Homestead Scout map and controls.
+// Homestead Scout: map, panels, and controls (UI rebuilt in).
 //
 // Data flow: metrics.json (raw values + percentiles) -> HS.scoreCounty with the
 // user's settings (scoring.js) -> per-county results -> MapLibre feature state
@@ -6,37 +6,68 @@
 // two are joined by geoid. Every control change re-runs that loop; with ~3,100
 // counties it takes a few milliseconds, so the map recolors instantly.
 //
+// Screen: top bar (search, live match count, settings, light/dark), a left rail
+// that switches the panel (Priorities, Must-haves, Rankings, About), the map, and
+// floating cards on the map (legend, single-criterion banner, county inspector).
+//
 // Two map modes:
-//   total view  - your match score (greens); counties failing a requirement are gray
+//   total view  - your match score; counties failing a must-have are gray
 //   single view - one criterion over the whole country: a measured value in a
-//                 themed color ramp, or that criterion's 0-100 score (red-green)
+//                 themed color ramp, or that criterion's 0-100 score (red to green)
 
-const TOTAL_COLORS = ["#edf8e9", "#bae4b3", "#74c476", "#31a354", "#006d2c"]; // ColorBrewer Greens
-const GRAY_FILTERED = "#ececec";
-const GRAY_NODATA = "#b5b5b5";
 const STORAGE_KEY = "homestead-scout-settings";
+const UI_KEY = "homestead-scout-ui";
+
+// Map colors per theme. Match score: brighter/greener = better on both basemaps.
+const PALETTE = {
+  light: {
+    style: "https://tiles.openfreemap.org/styles/positron",
+    total: ["#e8f2e1", "#bfdfb0", "#7fc18d", "#36986b", "#0b6a4c"],
+    filtered: "#e3e6ea", nodata: "#b9c0c8", faded: "#f2f4f6", line: "#ffffff", hover: "#0f1720", selected: "#f97316",
+  },
+  dark: {
+    style: "https://tiles.openfreemap.org/styles/dark",
+    total: ["#1c3b34", "#1f5e4a", "#2b8c63", "#55bd78", "#aaeea0"],
+    filtered: "#1e232a", nodata: "#3b434e", faded: "#171b21", line: "#0b0e12", hover: "#ffffff", selected: "#fb923c",
+  },
+};
+const ABSOLUTE_BREAKS = [40, 55, 70, 85];   // fixed bands for the "Absolute" color option
+const NEAR_MISS_SHOWN = 10;
+const TOP_N_LIST = 25;
+const HIST_BINS = 40;
 
 let settings = loadSettings();
+let ui = loadUi();
 let counties = {};        // geoid -> { name, bbox, raw, pct, ref } from metrics.json
 let names = {};           // geoid -> "Sevier County, TN"
 let bboxes = {};          // geoid -> [[minLng, minLat], [maxLng, maxLat]]
 let results = {};         // geoid -> HS.scoreCounty result
-let analysis = null;      // HS.analyze: what each requirement removes
-let ranks = {};           // geoid -> national rank among counties that meet the requirements
+let analysis = null;      // HS.analyze: what each must-have removes
+let ranks = {};           // geoid -> rank among counties that pass every must-have
+let ranked = [];          // [[geoid, result]] best first
 let selectedId = null;
-let view = null;          // null = total view; else { crit: id, part: metric | "score" }
+let view = null;          // null = total view; else { crit: id, part: metric | "score", info?: true }
+let dataReady = false;
 
 const SRC = { source: "counties", sourceLayer: "counties" }; // feature-state target in the tiles
-
-// Let MapLibre read "pmtiles://" URLs: one static file, fetched by byte ranges.
-const pmtilesProtocol = new pmtiles.Protocol();
-maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
-const setState = (id, state) => map.setFeatureState({ ...SRC, id }, state);
+const pal = () => PALETTE[document.documentElement.dataset.theme === "dark" ? "dark" : "light"];
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const critById = (id) => settings.criteria.find((c) => c.id === id);
 /** What a single-criterion view is showing: a scored criterion or an unscored info layer. */
 const viewDef = () => (view.info ? HS.INFO_LAYERS.find((l) => l.id === view.crit) : critById(view.crit));
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-// ---------- settings persistence (per browser; safe if storage is blocked) ----------
+const ICON = {
+  chev: '<svg class="i chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+  map: '<svg class="i" viewBox="0 0 24 24"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
+  x: '<svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  check: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="m5 12 5 5L20 7"/></svg>',
+  ban: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>',
+  spark: '<svg class="i" viewBox="0 0 24 24" style="color:var(--accent)"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>',
+};
+
+// ---------- persistence (per browser; safe if storage is blocked) ----------
 
 function loadSettings() {
   try { return HS.mergeSettings(JSON.parse(localStorage.getItem(STORAGE_KEY))); }
@@ -45,35 +76,113 @@ function loadSettings() {
 function saveSettings() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch { /* private mode etc. */ }
 }
-
-// Which theme sections are open. Only a convenience, so it lives apart from settings.
-const UI_KEY = "homestead-scout-ui";
-let ui = (() => { try { return JSON.parse(localStorage.getItem(UI_KEY)) || { open: {} }; } catch { return { open: {} }; } })();
+function loadUi() {
+  try { return { closed: {}, open: {}, panel: "criteria", ...JSON.parse(localStorage.getItem(UI_KEY)) }; }
+  catch { return { closed: {}, open: {}, panel: "criteria" }; }
+}
 function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(ui)); } catch { /* ignore */ } }
 
 // ---------- formatting ----------
 
 function fmtValue(part, v) {
   if (v === null || v === undefined) return "no data";
-  if (part.mode === "bool" || typeof v === "boolean") return v ? "yes" : "none";
+  if (part.mode === "bool" || typeof v === "boolean") return v ? "yes" : "no";
   if (typeof v === "string") return v;
   const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: part.digits ?? 2, minimumFractionDigits: 0 });
   if (part.unit === "$") return "$" + n;
   if (part.unit === "$/acre") return "$" + n + "/acre";
   return part.unit ? `${n} ${part.unit}` : n;
 }
-const fmtScore = (s) => (s === null || s === undefined ? "no data" : Math.round(s));
 const fmtPct = (x) => (x >= 0.995 ? "100%" : x < 0.005 && x > 0 ? "<1%" : `${Math.round(x * 100)}%`);
+const fmtInt = (n) => Number(n).toLocaleString();
+/** "Sevier County, TN" -> ["Sevier County", "TN"] */
+const splitName = (n) => { const i = n.lastIndexOf(", "); return [n.slice(0, i), n.slice(i + 2)]; };
+
+/** Background and text color for a 0-100 score badge (red to green, readable text). */
+function scoreColors(s) {
+  if (s === null || s === undefined) return ["var(--surface-3)", "var(--text-3)"];
+  const ramp = HS.RAMPS.score;
+  const i = Math.max(0, Math.min(ramp.length - 1, Math.floor((s / 100) * ramp.length)));
+  return [ramp[i], i >= 2 && i <= 4 ? "#1d2a12" : "#ffffff"];
+}
+const badge = (s) => { const [bg, fg] = scoreColors(s); return `<span class="score-badge" style="background:${bg};color:${fg}">${s === null ? "–" : Math.round(s)}</span>`; };
 
 // ---------- map ----------
 
-const map = new maplibregl.Map({
-  container: "map",
-  style: "https://tiles.openfreemap.org/styles/positron", // free, no API key
-  center: [-95, 39],
-  zoom: 3.6,
+const pmtilesProtocol = new pmtiles.Protocol();
+maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
+
+const map = new maplibregl.Map({ container: "map", style: pal().style, center: [-96, 38.5], zoom: 3.8, minZoom: 2,
+  attributionControl: { compact: true } });
+map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+const setState = (id, state) => map.setFeatureState({ ...SRC, id }, state);
+
+/** County fill + outline layers (re-added whenever the basemap style changes). */
+function addCountyLayers() {
+  if (map.getSource("counties")) return;
+  const tilesUrl = new URL("data/counties.pmtiles", window.location.href).href;
+  map.addSource("counties", { type: "vector", url: `pmtiles://${tilesUrl}`, promoteId: { counties: "geoid" } });
+  // Draw counties above every basemap road and area, under only the trailing block of labels.
+  const layers = map.getStyle().layers;
+  let lastShape = -1;
+  layers.forEach((l, i) => { if (l.type !== "symbol") lastShape = i; });
+  const firstLabel = layers[lastShape + 1]?.id;
+  const p = pal();
+  // Quieter place names, so they don't compete with the county colors (most of all on the dark map).
+  const dark = p === PALETTE.dark;
+  for (const l of map.getStyle().layers) {
+    if (l.type !== "symbol") continue;
+    map.setPaintProperty(l.id, "icon-opacity", 0.5);
+    map.setPaintProperty(l.id, "text-opacity", dark ? 0.7 : 0.85);
+    if (dark) {   // light text with a dark halo reads on every fill color
+      map.setPaintProperty(l.id, "text-color", "#dfe5ec");
+      map.setPaintProperty(l.id, "text-halo-color", "rgba(8, 11, 15, 0.85)");
+      map.setPaintProperty(l.id, "text-halo-width", 1.2);
+    }
+  }
+  map.addLayer({ id: "county-fill", type: "fill", source: "counties", "source-layer": "counties",
+    // Nearly opaque on the dark map, so its black roads don't streak through the colors.
+    paint: { "fill-color": p.nodata, "fill-opacity": dark ? 0.95 : 0.88 } }, firstLabel);
+  map.addLayer({ id: "county-line", type: "line", source: "counties", "source-layer": "counties",
+    paint: {
+      "line-color": ["case",
+        ["boolean", ["feature-state", "selected"], false], p.selected,
+        ["boolean", ["feature-state", "hover"], false], p.hover, p.line],
+      // Zoom must be the outer expression: thin lines when zoomed out, a bit thicker up close.
+      "line-width": ["interpolate", ["linear"], ["zoom"],
+        3, ["case", ["boolean", ["feature-state", "selected"], false], 2.6, ["boolean", ["feature-state", "hover"], false], 1.6, 0.2],
+        7, ["case", ["boolean", ["feature-state", "selected"], false], 3, ["boolean", ["feature-state", "hover"], false], 2, 0.8]],
+    } }, firstLabel);
+}
+
+// Basemap style changes (light/dark) drop our layers: put them back and repaint.
+map.on("style.load", () => {
+  if (!dataReady) return;
+  addCountyLayers();
+  recompute();
+  if (selectedId) setState(selectedId, { selected: true });
 });
-map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+map.once("load", async () => {
+  // no-cache: re-check with the server each load, so new pipeline exports always show up.
+  const metrics = await fetch("data/metrics.json", { cache: "no-cache" }).then((r) => r.json());
+  counties = HS.prepareCounties(metrics.counties);
+  for (const [g, c] of Object.entries(counties)) {
+    names[g] = c.name;
+    bboxes[g] = [[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]];
+  }
+  $("#data-note").textContent = `${fmtInt(Object.keys(counties).length)} counties · data built ${metrics.generated}.`;
+  dataReady = true;
+  addCountyLayers();
+  const all = new maplibregl.LngLatBounds();
+  Object.values(bboxes).forEach((b) => { all.extend(b[0]); all.extend(b[1]); });
+  // County tiles start at zoom 2, so a phone-width map must not zoom out past that.
+  map.fitBounds(all, { padding: window.innerWidth > 820 ? 40 : 6, duration: 0 });
+  buildCriteriaUI();
+  buildWhere();
+  setUpMapInteraction();
+  recompute();
+});
 
 /** A MapLibre step expression on a feature-state number: colors[0] below breaks[0], etc. */
 function stepOn(prop, colors, breaks) {
@@ -81,7 +190,6 @@ function stepOn(prop, colors, breaks) {
   breaks.forEach((b, i) => step.push(b, colors[i + 1]));
   return step;
 }
-
 function quantileBreaks(values, classes) {
   const sorted = [...values].sort((a, b) => a - b);
   const breaks = [];
@@ -90,7 +198,6 @@ function quantileBreaks(values, classes) {
   for (let i = 1; i < breaks.length; i++) if (breaks[i] <= breaks[i - 1]) breaks[i] = breaks[i - 1] + 1e-9;
   return breaks;
 }
-
 /** Breaks centered on 0 for a diverging ramp (population change): the middle class straddles 0. */
 function divergingBreaks(values) {
   const mags = values.map(Math.abs).sort((a, b) => a - b);
@@ -98,46 +205,18 @@ function divergingBreaks(values) {
   const [m1, m2, m3] = [q(0.15), q(0.5), q(0.85)];
   return [-m3, -m2, -m1, m1, m2, m3];
 }
-
-map.on("load", async () => {
-  // no-cache: re-check with the server each load, so new pipeline exports always show up.
-  const metrics = await fetch("data/metrics.json", { cache: "no-cache" }).then((r) => r.json());
-  counties = HS.prepareCounties(metrics.counties);
-  for (const [g, c] of Object.entries(counties)) {
-    names[g] = c.name;
-    bboxes[g] = [[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]];
-  }
-  document.getElementById("data-note").textContent =
-    `Loaded: ${Object.keys(counties).length} counties. Data built ${metrics.generated}.`;
-
-  const tilesUrl = new URL("data/counties.pmtiles", window.location.href).href;
-  map.addSource("counties", { type: "vector", url: `pmtiles://${tilesUrl}`, promoteId: { counties: "geoid" } });
-  const firstLabel = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-  map.addLayer({ id: "county-fill", type: "fill", source: "counties", "source-layer": "counties",
-    paint: { "fill-color": GRAY_NODATA, "fill-opacity": 0.85 } }, firstLabel);
-  map.addLayer({ id: "county-line", type: "line", source: "counties", "source-layer": "counties",
-    paint: {
-      "line-color": ["case",
-        ["boolean", ["feature-state", "selected"], false], "#d7301f",
-        ["boolean", ["feature-state", "hover"], false], "#000", "#fff"],
-      "line-width": ["case",
-        ["boolean", ["feature-state", "selected"], false], 3,
-        ["boolean", ["feature-state", "hover"], false], 2, 0.3],
-    } }, firstLabel);
-
-  const all = new maplibregl.LngLatBounds();
-  Object.values(bboxes).forEach((b) => { all.extend(b[0]); all.extend(b[1]); });
-  map.fitBounds(all, { padding: 30, duration: 0 });
-
-  buildCriteriaUI();
-  setUpMapInteraction();
-  recompute();
-});
+/** Round a class edge to 2 significant digits so the legend reads cleanly. */
+function roundNice(x) {
+  if (x === 0 || !Number.isFinite(x)) return x;
+  const mag = 10 ** (Math.floor(Math.log10(Math.abs(x))) - 1);
+  return Math.round(x / mag) * mag;
+}
+const legendRow = (color, text) => `<div class="legend-row"><span class="legend-swatch" style="background:${color}"></span>${text}</div>`;
 
 // ---------- scoring loop ----------
 
 let pending = false;
-/** Batch rapid slider moves into one recompute per animation frame. */
+/** Batch rapid changes into one recompute per animation frame. */
 function schedule() {
   if (pending) return;
   pending = true;
@@ -145,58 +224,60 @@ function schedule() {
 }
 
 function recompute() {
+  if (!dataReady) return;
   for (const [geoid, county] of Object.entries(counties)) results[geoid] = HS.scoreCounty(settings, county);
   analysis = HS.analyze(settings, results);
-  const ranked = Object.entries(results).filter(([, r]) => r.passes && r.total !== null).sort((a, b) => b[1].total - a[1].total);
+  ranked = Object.entries(results).filter(([, r]) => r.passes && r.total !== null).sort((a, b) => b[1].total - a[1].total);
   ranks = Object.fromEntries(ranked.map(([g], i) => [g, i + 1]));
-  ranks.n = ranked.length;
-  if (view) paintSingle(); else paintTotal();
-  renderTopList();
-  renderRemaining();
+  if (map.getLayer("county-fill")) { if (view) paintSingle(); else paintTotal(); }
+  renderBanner();
+  renderStats();
+  updateCriteria();
+  renderFunnel();
+  updateWhere();
   renderMustHaves();
-  renderCutting();
-  updateCards();
+  renderNearMisses();
+  renderTopList();
+  syncPresets();
   if (selectedId) renderDetails(selectedId);
 }
 
-const ABSOLUTE_BREAKS = [40, 55, 70, 85];       // fixed bands for the "Absolute" color option
-const FADED = "#f6f6f6";                        // passing, but outside "highlight top N"
-
-/** Total view: match score of counties meeting every requirement; color scale and "highlight top N". */
+/** Total view: match score of counties passing every must-have; color scale and "highlight top N". */
 function paintTotal() {
-  const survivors = Object.entries(results).filter(([, r]) => r.passes && r.total !== null);
-  const topIds = settings.topN > 0
-    ? new Set([...survivors].sort((a, b) => b[1].total - a[1].total).slice(0, settings.topN).map(([g]) => g))
-    : null;
+  const p = pal();
+  const topIds = settings.topN > 0 ? new Set(ranked.slice(0, settings.topN).map(([g]) => g)) : null;
   for (const [geoid, r] of Object.entries(results)) {
     setState(geoid, {
       total: r.total ?? 0, nodata: r.total === null, filtered: !r.passes,
       faded: !!topIds && r.passes && r.total !== null && !topIds.has(geoid),
     });
   }
-  const shown = survivors.filter(([g]) => !topIds || topIds.has(g)).map(([, r]) => r.total);
+  const shown = ranked.filter(([g]) => !topIds || topIds.has(g)).map(([, r]) => r.total);
   // Quantile groups are meaningless for a handful of counties, so fall back to fixed bands.
   const absolute = settings.colorScale === "absolute" || shown.length < 10;
-  const breaks = absolute ? ABSOLUTE_BREAKS : shown.length ? quantileBreaks(shown, TOTAL_COLORS.length) : [20, 40, 60, 80];
-  const color = stepOn("total", TOTAL_COLORS, breaks);
+  const breaks = absolute ? ABSOLUTE_BREAKS : shown.length ? quantileBreaks(shown, p.total.length) : [20, 40, 60, 80];
   map.setPaintProperty("county-fill", "fill-color", ["case",
-    ["boolean", ["feature-state", "filtered"], false], GRAY_FILTERED,
-    ["boolean", ["feature-state", "nodata"], false], GRAY_NODATA,
-    ["boolean", ["feature-state", "faded"], false], FADED,
-    color]);
+    ["boolean", ["feature-state", "filtered"], false], p.filtered,
+    ["boolean", ["feature-state", "nodata"], false], p.nodata,
+    ["boolean", ["feature-state", "faded"], false], p.faded,
+    stepOn("total", p.total, breaks)]);
 
-  const el = document.getElementById("legend");
-  if (!shown.length) { el.innerHTML = "<div class='title'>No counties left: relax a requirement</div>"; return; }
+  const el = $("#legend");
+  if (!shown.length) {
+    el.innerHTML = `<div class="title">No counties left</div><div class="sub">Loosen a must-have to bring some back.</div>`;
+    return;
+  }
   const lo = absolute ? 0 : Math.min(...shown), hi = absolute ? 100 : Math.max(...shown);
-  const edges = [lo, ...breaks, hi];
-  const rows = TOTAL_COLORS.map((c, i) => legendRow(c, `${Math.round(edges[i])} to ${Math.round(edges[i + 1])}`)).join("");
-  const title = `Match score (0-100), ${absolute ? "fixed bands" : "5 equal groups"}`;
-  const fewNote = settings.colorScale !== "absolute" && shown.length < 10
-    ? `<div class="hint">Only ${shown.length} counties left, so fixed bands are used.</div>` : "";
-  el.innerHTML = `<div class="title">${title}</div>${fewNote}${rows}` +
-    (topIds ? legendRow(FADED, `Passes, but outside your top ${settings.topN}`) : "") +
-    legendRow(GRAY_FILTERED, "Ruled out by a requirement") +
-    legendRow(GRAY_NODATA, "Not enough data");
+  const edges = [lo, ...breaks, hi].map((x) => Math.round(x));
+  el.innerHTML = `<div class="title">Match score</div>
+    <div class="sub">${absolute ? "Fixed bands" : "5 groups with equal numbers of counties"}${shown.length < 10 && settings.colorScale !== "absolute" ? " (few counties left)" : ""}</div>
+    <div class="ramp">${p.total.map((c) => `<span style="background:${c}"></span>`).join("")}</div>
+    <div class="ramp-labels">${edges.map((e) => `<span>${e}</span>`).join("")}</div>
+    <div class="extra">
+      ${topIds ? legendRow(p.faded, `Passes, outside your top ${settings.topN}`) : ""}
+      ${legendRow(p.filtered, "Removed by a must-have")}
+      ${legendRow(p.nodata, "Not enough data")}
+    </div>`;
 }
 
 /** The number a single-criterion view shows for one county (or null). */
@@ -217,21 +298,19 @@ function paintSingle() {
     setState(geoid, { v: v ?? 0, vnull: v === null });
     if (v !== null) values.push(v);
   }
-  let colors, breaks, labels;
+  const el = $("#legend");
   if (!values.length) {
-    // Nothing to show yet (e.g. drive times before the ORS run): everything gray.
-    map.setPaintProperty("county-fill", "fill-color", GRAY_NODATA);
-    document.getElementById("legend").innerHTML = `<div class="title">${crit.label}: no data loaded yet</div>
-      <button class="small" id="back-total">Back to match score</button>`;
-    document.getElementById("back-total").addEventListener("click", () => setView(null));
+    map.setPaintProperty("county-fill", "fill-color", pal().nodata);
+    el.innerHTML = `<div class="title">${esc(crit.label)}</div><div class="sub">No data loaded yet.</div>`;
     return;
   }
+  let colors, breaks, labels, ramp = false;
   if (view.part === "score") {
     colors = HS.RAMPS.score;
     breaks = [1, 2, 3, 4, 5, 6].map((i) => (100 * i) / 7);
-    labels = classLabels([0, ...breaks, 100], (x) => Math.round(x));
+    ramp = true;
   } else if (part.categorical) {
-    colors = part.catColors || ["#4daf4a", "#bdbdbd"]; // default: 0 = false/none (green), 1 = true (gray)
+    colors = part.catColors || ["#4daf4a", "#bdbdbd"];   // default: 0 = false/none (green), 1 = true (gray)
     breaks = [0.5];
     labels = part.categories || ["No state income tax", "Has a state income tax"];
   } else {
@@ -241,339 +320,272 @@ function paintSingle() {
     const edges = [Math.min(...values), ...breaks, Math.max(...values)];
     // Round inner edges for readability; keep the true minimum and maximum.
     const shown = edges.map((x, i) => (i === 0 || i === edges.length - 1 ? x : roundNice(x)));
-    labels = classLabels(shown, (x) => fmtValue(part, x));
+    labels = shown.slice(0, -1).map((e, i) => `${fmtValue(part, e)} to ${fmtValue(part, shown[i + 1])}`);
   }
   map.setPaintProperty("county-fill", "fill-color", ["case",
-    ["boolean", ["feature-state", "vnull"], false], GRAY_NODATA,
+    ["boolean", ["feature-state", "vnull"], false], pal().nodata,
     stepOn("v", colors, breaks)]);
-
-  const partButtons = [...crit.parts.map((p) => [p.metric, p.label]), ...(view.info ? [] : [["score", "Score: bad to good"]])]
-    .map(([id, label]) => `<button class="small ${view.part === id ? "on" : ""}" data-part="${id}">${label}</button>`).join("");
-  const title = view.part === "score"
-    ? `${crit.label}: your 0-100 score (red = bad, green = good)`
-    : `${crit.label}: ${part.label}${part.sizeOptions ? ` (${part.sizeOptions[part.metric]})` : ""}`;
-  const note = view.part === "score" ? "Uses your scoring settings for this criterion."
-    : part.categorical ? "" : part.diverging ? "Blue = shrinking, red = growing." : "7 groups with about equal numbers of counties.";
-  const el = document.getElementById("legend");
-  el.innerHTML = `<div class="title">${title}</div>
-    <div class="part-switch">${partButtons}</div>
-    ${colors.map((c, i) => legendRow(c, labels[i])).join("")}
-    ${legendRow(GRAY_NODATA, "No data")}
-    <div class="hint">${note} Requirements are not applied in this view.${view.info ? " Information only: never scored." : ""}</div>
-    <button class="small" id="back-total">Back to match score</button>`;
-  el.querySelectorAll("[data-part]").forEach((b) => b.addEventListener("click", () => { view.part = b.dataset.part; recompute(); }));
-  el.querySelector("#back-total").addEventListener("click", () => setView(null));
+  const title = view.part === "score" ? `${crit.label} score` : part.label;
+  const sub = view.part === "score" ? "Your 0-100 score for this criterion"
+    : part.categorical ? "" : part.diverging ? "Blue = shrinking, red = growing" : "7 groups with equal numbers of counties";
+  el.innerHTML = `<div class="title">${esc(title)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}
+    ${ramp ? `<div class="ramp">${colors.map((c) => `<span style="background:${c}"></span>`).join("")}</div>
+      <div class="ramp-labels"><span>0 · worst</span><span>100 · best</span></div>`
+      : colors.map((c, i) => legendRow(c, labels[i])).join("")}
+    <div class="extra">${legendRow(pal().nodata, "No data")}</div>`;
 }
-
-/** Round a class edge to 2 significant digits so the legend reads cleanly. */
-function roundNice(x) {
-  if (x === 0 || !Number.isFinite(x)) return x;
-  const mag = 10 ** (Math.floor(Math.log10(Math.abs(x))) - 1);
-  return Math.round(x / mag) * mag;
-}
-function classLabels(edges, fmt) {
-  return edges.slice(0, -1).map((e, i) => `${fmt(e)} to ${fmt(edges[i + 1])}`);
-}
-const legendRow = (color, text) =>
-  `<div class="legend-row"><span class="legend-swatch" style="background:${color}"></span>${text}</div>`;
 
 function setView(next) {
   view = next;
   recompute();
 }
 
-// ---------- criterion cards ----------
+/** Banner on the map while one criterion is shown: what it is, which measurement, and a way back. */
+function renderBanner() {
+  const el = $("#view-banner");
+  if (!view) { el.hidden = true; return; }
+  const crit = viewDef();
+  const opts = [...crit.parts.map((p) => [p.metric, p.label]), ...(view.info ? [] : [["score", "Score"]])];
+  el.innerHTML = `<span class="vb-label">Map shows</span><b>${esc(crit.label)}</b>
+    <span class="seg mini">${opts.map(([id, label]) => `<button data-part="${id}" class="${view.part === id ? "on lv-off" : ""}">${esc(label)}</button>`).join("")}</span>
+    <button class="btn sm" id="back-total">${ICON.x} Back to match score</button>`;
+  el.hidden = false;
+  $$("[data-part]", el).forEach((b) => b.addEventListener("click", () => { view.part = b.dataset.part; recompute(); }));
+  $("#back-total", el).addEventListener("click", () => setView(null));
+}
+
+// ---------- top bar ----------
+
+function renderStats() {
+  const el = $("#results-bar");
+  const n = ranked.length, all = Object.keys(results).length;
+  if (!n) { el.innerHTML = `<span class="none">No counties match</span><span class="muted">Loosen a must-have</span>`; return; }
+  const [g, r] = ranked[0];
+  el.innerHTML = `<span><span class="big">${fmtInt(n)}</span> of ${fmtInt(all)} counties match</span>
+    <span class="sep"></span>
+    <span class="best"><small>Best match</small><a href="#" id="best-link">${esc(names[g])} · ${Math.round(r.total)}</a></span>`;
+  $("#best-link").addEventListener("click", (e) => { e.preventDefault(); zoomTo(g); });
+  const nReq = analysis.reqs.length;
+  const b = $("#must-count");
+  b.hidden = !nReq;
+  b.textContent = nReq;
+}
+
+function showPanel(name) {
+  ui.panel = name;
+  saveUi();
+  $$(".rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.panel === name));
+  $$(".panel-body").forEach((s) => { s.hidden = s.id !== `panel-${name}`; });
+}
+$$(".rail-btn").forEach((b) => b.addEventListener("click", () => showPanel(b.dataset.panel)));
+showPanel(ui.panel || "criteria");
+
+$("#theme-btn").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  ui.theme = next;
+  saveUi();
+  map.setStyle(pal().style, { diff: false });   // "style.load" re-adds the county layers
+});
+
+{
+  const pop = $("#settings-pop"), btn = $("#settings-btn");
+  btn.addEventListener("click", (e) => { e.stopPropagation(); pop.hidden = !pop.hidden; btn.classList.toggle("on", !pop.hidden); });
+  document.addEventListener("click", (e) => {
+    if (!pop.hidden && !pop.contains(e.target)) { pop.hidden = true; btn.classList.remove("on"); }
+  });
+}
+
+document.addEventListener("keydown", (e) => {
+  const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
+  if (e.key === "/" && !typing) { e.preventDefault(); $("#search-text").focus(); }
+  if (e.key === "Escape" && !typing) {
+    if (selectedId) select(null);
+    else if (view) setView(null);
+  }
+});
+
+// ---------- Priorities panel: theme groups and criterion rows ----------
+
+const levelButtons = (label) => `<div class="seg" role="group" aria-label="How much ${esc(label)} matters">${HS.LEVELS
+  .map(([id, text]) => `<button type="button" class="lv-${id}" data-level="${id}">${text}</button>`).join("")}</div>`;
 
 function buildCriteriaUI() {
-  const root = document.getElementById("criteria");
+  const root = $("#criteria");
   root.innerHTML = "";
-  for (const theme of HS.THEMES) root.appendChild(themeSection(theme));
-  const info = document.createElement("div");
-  info.className = "info-layers";
-  info.innerHTML = `<h3 class="group-head">Data layers <span class="hint">(view only, never scored)</span></h3>` +
-    HS.INFO_LAYERS.map((layer) => `<div class="crit info"><div class="crit-head"><span class="name">${layer.label}</span>
-      <button class="view-btn" data-info="${layer.id}">Map</button></div>
-      <div class="summary">${layer.parts.map((p) => p.label).join(", ")}. Shown in county details too.</div></div>`).join("");
-  info.querySelectorAll("[data-info]").forEach((b) => b.addEventListener("click", () => {
+  for (const theme of HS.THEMES) {
+    if (theme.id === "location") continue;   // Location is a must-have only: it lives in the Must-haves panel
+    root.appendChild(groupSection(theme));
+  }
+  const ref = document.createElement("div");
+  ref.className = "group ref-layers";
+  ref.innerHTML = `<div class="eyebrow with-line">Reference layers</div>` + HS.INFO_LAYERS.map((layer) => `
+    <div class="ref-row"><div><b>${esc(layer.label)}</b><span class="muted small">Shown in county details. Never affects scores.</span></div>
+      <button class="btn sm" data-info="${layer.id}">${ICON.map} Map</button></div>`).join("");
+  $$("[data-info]", ref).forEach((b) => b.addEventListener("click", () => {
     const layer = HS.INFO_LAYERS.find((l) => l.id === b.dataset.info);
     setView(view && view.info && view.crit === layer.id ? null : { crit: layer.id, part: layer.parts[0].metric, info: true });
   }));
-  root.appendChild(info);
+  root.appendChild(ref);
 }
 
-/**
- * One collapsible theme: header with a summary and a "Prefer all" slider that
- * sets every criterion in the theme at once; the criterion cards inside.
- */
-function themeSection(theme) {
+/** One theme: a sticky header (collapse, summary, share of score, "set all") over its criterion rows. */
+function groupSection(theme) {
   const crits = settings.criteria.filter((c) => c.theme === theme.id);
-  const sec = document.createElement("div");
-  sec.className = "theme";
+  const sec = document.createElement("section");
+  sec.className = "group";
   sec.dataset.theme = theme.id;
+  // Themes that are off by default (People, Water) start collapsed until opened once.
+  const closedByDefault = crits.every((c) => c.weight === 0);
+  const closed = theme.id in ui.closed ? ui.closed[theme.id] : closedByDefault;
+  sec.classList.toggle("closed", closed);
   sec.innerHTML = `
-    <div class="theme-bar">
-      <button class="theme-head" aria-expanded="false">
-        <span class="toggle" aria-hidden="true"></span>
-        <span class="tname">${theme.label}</span>
-        <span class="tsum"></span>
-        <span class="tlist">${crits.map((c) => c.label).join(" · ")}</span>
-      </button>
-      ${crits.every((c) => c.filterOnly) ? "" : `<div class="theme-levels"><span class="lbl">Set all</span>
-        <span class="levels small" role="group" aria-label="Set every ${theme.label} criterion">${HS.LEVELS.filter(([id]) => id !== "must")
-          .map(([id, label]) => `<button type="button" class="lv lv-${id}" data-level="${id}">${label}</button>`).join("")}</span>
-        <span class="share tshare"></span></div>`}
-      ${theme.note ? `<div class="hint tnote">${theme.note}</div>` : ""}
+    <div class="group-head">
+      <button class="group-toggle" aria-expanded="${!closed}">${ICON.chev}
+        <span class="group-name">${esc(theme.label)}</span><span class="group-sum"></span></button>
+      <span class="group-share"></span>
+      <select class="group-set" aria-label="Set every ${esc(theme.label)} criterion">
+        <option value="">Set all</option>${HS.LEVELS.filter(([id]) => id !== "must").map(([id, t]) => `<option value="${id}">${t}</option>`).join("")}
+      </select>
     </div>
-    <div class="theme-body"></div>`;
-  const body = sec.querySelector(".theme-body");
-  crits.forEach((crit) => body.appendChild(criterionCard(crit)));
-  const head = sec.querySelector(".theme-head");
-  const setOpen = (open) => {
-    body.hidden = !open;
-    sec.classList.toggle("open", open);
-    head.setAttribute("aria-expanded", String(open));
-    sec.querySelector(".toggle").textContent = open ? "\u25BE" : "\u25B8";
-  };
-  setOpen(!!ui.open[theme.id]);
-  // The whole header bar toggles; the "Set all" buttons below it don't.
-  head.addEventListener("click", () => { ui.open[theme.id] = body.hidden; setOpen(body.hidden); saveUi(); });
-  sec.querySelectorAll(".theme-levels .lv").forEach((b) => b.addEventListener("click", () => {
-    for (const c of crits) { HS.setLevel(c, b.dataset.level); rerenderParts(c); }
+    <div class="group-body"></div>`;
+  const body = $(".group-body", sec);
+  crits.forEach((crit) => body.appendChild(criterionRow(crit)));
+  $(".group-toggle", sec).addEventListener("click", () => {
+    const now = !sec.classList.contains("closed");
+    sec.classList.toggle("closed", now);
+    $(".group-toggle", sec).setAttribute("aria-expanded", String(!now));
+    ui.closed[theme.id] = now;
+    saveUi();
+  });
+  $(".group-set", sec).addEventListener("change", (e) => {
+    if (!e.target.value) return;
+    for (const c of crits) { HS.setLevel(c, e.target.value); rerenderParts(c); }
+    e.target.value = "";
     schedule();
-  }));
+  });
   return sec;
 }
 
-/** Theme headers: how many criteria are preferred/required, the theme's share, and the slider. */
-function updateThemes() {
-  const shares = HS.shares(settings);
-  for (const theme of HS.THEMES) {
-    const sec = document.querySelector(`.theme[data-theme="${theme.id}"]`);
-    if (!sec) continue;
-    const crits = settings.criteria.filter((c) => c.theme === theme.id);
-    const nPref = crits.filter(HS.isPreferred).length;
-    const nReq = crits.reduce((a, c) => a + c.parts.filter(HS.isActive).length, 0);
-    const share = crits.reduce((a, c) => a + shares[c.id], 0);
-    if (crits.every((c) => c.filterOnly)) {   // Location: just say whether it's limiting anything
-      sec.querySelector(".tsum").textContent = nReq ? HS.describeRequire(crits[0].parts[0]) : "anywhere";
-      sec.classList.toggle("has-req", nReq > 0);
-      continue;
-    }
-    const level = HS.levelOf(crits[0]);
-    const same = crits.every((c) => HS.levelOf(c) === level);
-    sec.querySelectorAll(".theme-levels .lv").forEach((b) => b.classList.toggle("on", same && b.dataset.level === level));
-    sec.querySelector(".tshare").textContent = share > 0 ? `${fmtPct(share)} of score` : "not scored";
-    sec.querySelector(".tsum").textContent = nReq ? `${nReq} must-have${nReq > 1 ? "s" : ""}` : "";
-    sec.classList.toggle("has-req", nReq > 0);
-    sec.classList.toggle("all-off", nPref === 0 && nReq === 0);
-  }
-}
-
-/** The Location card: pick a region, or tick individual states. */
-function locationCard(crit) {
-  const part = crit.parts[0];
-  const card = document.createElement("div");
-  card.className = "crit loc";
-  card.dataset.id = crit.id;
-  card.innerHTML = `
-    <div class="crit-head"><span class="name">${crit.label}</span><span class="state"></span></div>
-    <div class="row"><label>Region <select class="loc-region"><option value="">Anywhere</option>
-      ${Object.entries(HS.REGIONS).map(([id, r]) => `<option value="${id}">${r.label}</option>`).join("")}
-      <option value="custom">States I pick below</option></select></label></div>
-    <div class="reqs"></div>
-    <details class="more"><summary>Pick states</summary>
-      <div class="help">${crit.help}</div>
-      <div class="state-grid">${HS.STATES.map((s) => `<label><input type="checkbox" value="${s}"> ${s}</label>`).join("")}</div>
-    </details>`;
-  card.querySelector(".loc-region").addEventListener("change", (e) => {
-    const v = e.target.value;
-    if (v === "") HS.setLocation(settings, null, []);
-    else if (v !== "custom") HS.setLocation(settings, v);
-    else HS.setLocation(settings, null, part.require.states);
-    schedule();
-  });
-  card.querySelectorAll(".state-grid input").forEach((box) => box.addEventListener("change", () => {
-    const picked = [...card.querySelectorAll(".state-grid input")].filter((b) => b.checked).map((b) => b.value);
-    HS.setLocation(settings, null, picked);
-    schedule();
-  }));
-  return card;
-}
-
-/** Keep the Location card's region menu and state boxes in step with settings. */
-function updateLocationCard(crit, card, byKey) {
-  const r = crit.parts[0].require;
-  const sel = card.querySelector(".loc-region");
-  if (document.activeElement !== sel) sel.value = !HS.isActive(crit.parts[0]) ? "" : r.region || "custom";
-  card.querySelectorAll(".state-grid input").forEach((b) => { b.checked = HS.isActive(crit.parts[0]) && r.states.includes(b.value); });
-  const q = byKey[HS.reqKey(crit, 0)];
-  card.classList.toggle("off", !q);
-  card.querySelector(".state").textContent = q ? "must-have" : "anywhere";
-  card.querySelector(".state").className = `state ${q ? "require" : "ignore"}`;
-  card.querySelector(".reqs").innerHTML = q
-    ? `<div class="cut">${HS.describeRequire(crit.parts[0])}: ${r.states.join(", ")} · removes ${q.removes.toLocaleString()}</div>` : "";
-}
-
-function criterionCard(crit) {
-  if (crit.filterOnly) return locationCard(crit);
-  const card = document.createElement("div");
-  card.className = "crit";
-  card.dataset.id = crit.id;
-  card.innerHTML = `
-    <div class="crit-head">
-      <span class="name">${crit.label}</span>
-      <span class="must-badge" hidden>must-have</span>
-      <span class="share" title="Share of your match score"></span>
-      <button class="view-btn" title="Show only ${crit.label} on the map" aria-label="Map ${crit.label}">Map</button>
+function criterionRow(crit) {
+  const row = document.createElement("div");
+  row.className = "crit";
+  row.dataset.id = crit.id;
+  row.classList.toggle("open", !!ui.open[crit.id]);
+  row.innerHTML = `
+    <div class="crit-row">
+      <button class="crit-main" aria-expanded="${!!ui.open[crit.id]}" title="Show details">
+        <span class="crit-name">${esc(crit.label)}<span class="share"></span><span class="pill must" hidden>Must</span><span class="pill nodata" hidden>No data</span></span>
+      </button>
+      ${levelButtons(crit.label)}
+      <span class="crit-desc"></span>
     </div>
-    <div class="levels" role="group" aria-label="How much ${crit.label} matters">${HS.LEVELS.map(([id, label]) => `<button type="button" class="lv lv-${id}" data-level="${id}">${label}</button>`).join("")}</div>
-    <div class="plain"></div>
-    <div class="reqs"></div>
-    <details class="more"><summary>details</summary>
-      <div class="help">${crit.help}</div>
-      <div class="dirs">${crit.parts.map((p, i) => `<div class="dir"><span class="dl">${crit.parts.length > 1 ? p.label : "What counts as better"}</span>
-        <select class="dirsel" data-slot="${i}" aria-label="${p.label}: what counts as better"></select></div>`).join("")}</div>
-      <div class="crit-weight"><span class="lbl">Exact weight</span>
-        <input type="range" class="weight" min="0" max="10" step="1" value="${crit.weight}" aria-label="${crit.label} exact weight, 0 to 10">
-        <span class="w"></span></div>
-      <div class="hint">Off 0 · Low 3 · Med 5 · High 8 · Must 10 (also a must-have). Each step doubles the pull.</div>
+    <div class="crit-details">
+      <p class="help">${esc(crit.help)}</p>
+      <div class="detail-actions"><button class="btn sm map-btn">${ICON.map} Show on map</button></div>
+      <div class="kv">
+        ${crit.parts.map((p, i) => `<span>${crit.parts.length > 1 ? esc(p.label.split(" (")[0]) : "Better when"}</span>
+          <select class="dirsel" data-slot="${i}" aria-label="${esc(p.label)}: what counts as better"></select>`).join("")}
+        <span>Exact weight</span>
+        <div class="weight-row"><input type="range" class="weight" min="0" max="10" step="1" aria-label="${esc(crit.label)} exact weight, 0 to 10"><span class="w"></span></div>
+      </div>
+      <div class="reqs"></div>
       <div class="parts"></div>
-    </details>`;
-  card.querySelectorAll(".levels .lv").forEach((b) => b.addEventListener("click", () => {
+    </div>`;
+  // The whole row (not the level buttons) opens the details.
+  $(".crit-row", row).addEventListener("click", (e) => { if (!e.target.closest(".seg, .crit-main")) $(".crit-main", row).click(); });
+  $(".crit-main", row).addEventListener("click", () => {
+    const open = !row.classList.contains("open");
+    row.classList.toggle("open", open);
+    $(".crit-main", row).setAttribute("aria-expanded", String(open));
+    if (open) ui.open[crit.id] = true; else delete ui.open[crit.id];
+    saveUi();
+    if (open) refreshHistograms(crit);
+  });
+  $$(".seg button", row).forEach((b) => b.addEventListener("click", () => {
     HS.setLevel(crit, b.dataset.level);
     rerenderParts(crit);
     schedule();
   }));
-  card.querySelector(".weight").addEventListener("input", (e) => {
+  $(".weight", row).addEventListener("input", (e) => {
     HS.setWeight(crit, Number(e.target.value));
     rerenderParts(crit);
     schedule();
   });
-  card.querySelector(".view-btn").addEventListener("click", () => {
-    setView(view && view.crit === crit.id ? null : { crit: crit.id, part: crit.parts[0].metric });
+  $(".map-btn", row).addEventListener("click", () => {
+    setView(view && !view.info && view.crit === crit.id ? null : { crit: crit.id, part: crit.parts[0].metric });
   });
-  const parts = card.querySelector(".parts");
+  const parts = $(".parts", row);
   crit.parts.forEach((part, i) => parts.appendChild(partControls(crit, part, i)));
-  card.querySelectorAll(".dirsel").forEach((sel) => sel.addEventListener("change", () => {
-    const i = Number(sel.dataset.slot), part = crit.parts[i];
-    if (part.mode === "bool") part.good = sel.value === "true";
-    else {
-      part.mode = sel.value;
-      if (part.mode === "band" && !part.curve) part.curve = HS.defaultCurve(Object.values(counties).map((c) => c.raw[part.metric]));
-    }
-    card.querySelector(`.part[data-slot="${i}"]`)._render();   // show or hide the curve editor
-    schedule();
-  }));
-  return card;
-}
-
-/** Always-visible line at the top: how many counties match, the best one, and a link to the Top 25. */
-function renderResultsBar() {
-  const el = document.getElementById("results-bar");
-  const best = Object.entries(results).filter(([, r]) => r.passes && r.total !== null).sort((a, b) => b[1].total - a[1].total);
-  const n = best.length, all = Object.keys(results).length;
-  el.innerHTML = n
-    ? `<b>${n.toLocaleString()}</b> of ${all.toLocaleString()} counties match · Best: <a href="#" class="rb-best">${names[best[0][0]]}</a>
-       (${Math.round(best[0][1].total)}) · <a href="#" class="rb-top">see Top 25</a>`
-    : `<b>No counties match.</b> Loosen a must-have below.`;
-  el.querySelector(".rb-best")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    map.fitBounds(bboxes[best[0][0]], { padding: 120, maxZoom: 7.5 });
-    select(best[0][0]);
+  $$(".dirsel", row).forEach((sel) => {
+    const part = crit.parts[Number(sel.dataset.slot)];
+    sel.innerHTML = HS.directionOptions(part).map(([v, t]) => `<option value="${v}">${esc(t)}</option>`).join("");
+    sel.addEventListener("change", () => {
+      if (part.mode === "bool") part.good = sel.value === "true";
+      else {
+        part.mode = sel.value;
+        if (part.mode === "band" && !part.curve) part.curve = HS.defaultCurve(Object.values(counties).map((c) => c.raw[part.metric]));
+      }
+      $(`.part[data-slot="${sel.dataset.slot}"]`, row)._render();   // show or hide the curve editor
+      schedule();
+    });
   });
-  el.querySelector(".rb-top")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    document.querySelector('.tab[data-tab="top"]').click();
-  });
+  return row;
 }
 
-/** "N of 3,109 counties meet your requirements" above the criteria. */
-function renderRemaining() {
-  renderResultsBar();
-  const all = Object.values(results);
-  const left = all.filter((r) => r.passes && r.total !== null).length;
-  const nReq = analysis.reqs.length;
-  const unknown = all.filter((r) => r.passes && r.unknown.length).length;
-  document.getElementById("remaining").textContent = nReq
-    ? `${left.toLocaleString()} of ${all.length.toLocaleString()} counties have all ${nReq} must-have${nReq > 1 ? "s" : ""}` +
-      (unknown && settings.missing === "keep" ? ` (${unknown.toLocaleString()} kept with missing data)` : "")
-    : `All ${all.length.toLocaleString()} counties in play. Add a must-have to narrow them down.`;
-}
-
-/** Refresh what depends on settings: shares, summaries, on/off look, active map button. */
-function updateInfoButtons() {
-  document.querySelectorAll("[data-info]").forEach((b) => b.classList.toggle("on", !!view && view.info && view.crit === b.dataset.info));
-}
-
-// ---------- "What's cutting": funnel, per-requirement table, near misses ----------
-
-const NEAR_MISS_SHOWN = 10;
-
-/** Does this county fail requirement `key` under the current missing-data policy? */
-const failsReq = (r, key) => r.fails.includes(key) || (settings.missing === "drop" && r.unknown.includes(key));
-
-/** How far a near miss is off its limit, in words ("over by 40 per 100k"). */
-function missText(part, county) {
-  if (part.mode === "set") return `in ${county.raw.state}, outside your area`;
-  if (part.mode === "bool") return HS.describeRequire(part).replace("Must be: ", "needs: ");
-  const v = county.raw[part.metric];
-  const by = HS.missBy(part, county);
-  const over = part.require.max !== null && v > part.require.max;
-  // One extra digit, so 24.96 in vs a 25 in limit doesn't read as "25, under by 0".
-  const fine = { ...part, digits: (part.digits ?? 2) + 1 };
-  return `${fmtValue(fine, v)}, ${over ? "over" : "under"} by ${fmtValue(fine, roundNice(by))}`;
-}
-
-function renderCutting() {
-  const el = document.getElementById("cutting");
-  const reqs = analysis.reqs;
-  if (!reqs.length) { el.innerHTML = ""; return; }
-  const entries = Object.entries(results);
-  // Funnel: apply requirements biggest-first, counting what is left after each.
-  const order = [...reqs].sort((a, b) => b.removes - a.removes);
-  let left = entries;
-  const steps = order.map((q) => {
-    left = left.filter(([, r]) => !failsReq(r, q.key));
-    return { q, left: left.length };
-  });
-  const n = entries.length;
-  const bar = (count) => `<span class="fbar"><span style="width:${(100 * count) / n}%"></span></span>`;
-  const funnel = `<div class="frow"><span class="flabel">All counties</span>${bar(n)}<span class="fnum">${n.toLocaleString()}</span></div>` +
-    steps.map(({ q, left: c }) => `<div class="frow"><span class="flabel">${HS.describeRequire(q.part)}</span>${bar(c)}<span class="fnum">${c.toLocaleString()}</span></div>`).join("");
-  // Near misses: best match scores first, since those are the ones worth relaxing for.
-  const misses = analysis.nearMisses
-    .map((m) => ({ ...m, total: results[m.geoid].total }))
-    .sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
-  const reqByKey = Object.fromEntries(reqs.map((q) => [q.key, q]));
-  const missRows = misses.slice(0, NEAR_MISS_SHOWN).map((m) => {
-    const q = reqByKey[m.key];
-    return `<li data-geoid="${m.geoid}"><b>${names[m.geoid]}</b> <span class="score">${m.total === null ? "-" : Math.round(m.total)}</span>
-      <div class="hint">${q.crit.label}: ${missText(q.part, counties[m.geoid])}</div></li>`;
-  }).join("");
-  el.innerHTML = `<div class="cut-panel">
-    <div class="cut-title">How your must-haves narrow it down</div>
-    <div class="funnel">${funnel}</div>
-    ${misses.length ? `<details class="near"><summary>Near misses: ${misses.length.toLocaleString()} counties fail exactly one must-have</summary>
-      <ol class="near-list">${missRows}</ol>
-      ${misses.length > NEAR_MISS_SHOWN ? `<p class="hint">Showing the ${NEAR_MISS_SHOWN} best-scoring.</p>` : ""}</details>` : ""}
-  </div>`;
-  const near = el.querySelector("details.near");
-  if (near) {
-    near.open = !!ui.nearOpen;
-    near.addEventListener("toggle", () => { ui.nearOpen = near.open; saveUi(); });
+/** Refresh every row and group header from settings (cheap: text and classes only). */
+function updateCriteria() {
+  const shares = HS.shares(settings);
+  const byKey = Object.fromEntries(analysis.reqs.map((r) => [r.key, r]));
+  $$("[data-info]").forEach((b) => b.classList.toggle("on", !!view && view.info && view.crit === b.dataset.info));
+  for (const crit of settings.criteria) {
+    const row = $(`.crit[data-id="${crit.id}"]`);
+    if (!row) continue;
+    const level = HS.levelOf(crit);
+    const isMust = crit.parts.some(HS.isActive);
+    const pref = HS.isPreferred(crit);
+    row.classList.toggle("off", !pref && !isMust);
+    row.classList.toggle("is-must", isMust);
+    row.classList.toggle("is-on", pref && !isMust);
+    $$(".seg button", row).forEach((b) => b.classList.toggle("on", b.dataset.level === level));
+    $(".pill.must", row).hidden = !isMust || level === "must";
+    const noData = crit.parts.every((p) => Object.values(counties).every((c) => c.raw[p.metric] == null));
+    $(".pill.nodata", row).hidden = !noData;
+    $(".share", row).textContent = pref && shares[crit.id] > 0 ? fmtPct(shares[crit.id]) : "";
+    $(".crit-desc", row).textContent = HS.plainLine(crit);
+    $(".map-btn", row).classList.toggle("on", !!view && !view.info && view.crit === crit.id);
+    $$(".dirsel", row).forEach((sel) => {
+      const part = crit.parts[Number(sel.dataset.slot)];
+      if (document.activeElement !== sel) sel.value = part.mode === "bool" ? String(part.good) : part.mode;
+    });
+    const slider = $(".weight", row);
+    if (document.activeElement !== slider) slider.value = crit.weight;
+    $(".w", row).textContent = crit.weight || "off";
+    $(".reqs", row).innerHTML = crit.parts.map((part, i) => {
+      const r = byKey[HS.reqKey(crit, i)];
+      return r ? `<div class="req-line">${ICON.ban}<b>${esc(HS.describeRequire(part))}</b><span>removes ${fmtInt(r.removes)}</span></div>` : "";
+    }).join("");
+    if (row.classList.contains("open")) refreshHistograms(crit);
   }
-  el.querySelectorAll(".near-list li").forEach((li) => li.addEventListener("click", () => {
-    const g = li.dataset.geoid;
-    map.fitBounds(bboxes[g], { padding: 120, maxZoom: 7.5 });
-    select(g);
-  }));
+  for (const sec of $$(".group[data-theme]")) {
+    const crits = settings.criteria.filter((c) => c.theme === sec.dataset.theme);
+    const on = crits.filter(HS.isPreferred).length;
+    const must = crits.reduce((a, c) => a + c.parts.filter(HS.isActive).length, 0);
+    const share = crits.reduce((a, c) => a + shares[c.id], 0);
+    $(".group-sum", sec).textContent = `${on} of ${crits.length} on` + (must ? ` · ${must} must-have${must > 1 ? "s" : ""}` : "");
+    $(".group-share", sec).textContent = share > 0 ? `${fmtPct(share)} of score` : "";
+  }
 }
 
-const STATE_LABEL = { ignore: "ignored", prefer: "nice to have", require: "must-have", both: "must-have + ranked" };
-
-/** Redraw a criterion's measurement boxes (Must-have checkbox and limit inputs) after a change elsewhere. */
+/** Redraw a criterion's measurement boxes (must-have checkbox and limits) after a change elsewhere. */
 function rerenderParts(crit) {
-  document.querySelectorAll(`.part[data-crit="${crit.id}"]`).forEach((box) => box._render && box._render());
+  $$(`.part[data-crit="${crit.id}"]`).forEach((box) => box._render && box._render());
+}
+function refreshHistograms(crit) {
+  $$(`.part[data-crit="${crit.id}"]`).forEach((box) => {
+    const part = crit.parts[Number(box.dataset.slot)];
+    $(".hist-wrap", box).innerHTML = histHtml(part);
+  });
 }
 
 /**
@@ -590,195 +602,79 @@ function startingLimit(part) {
   return { min: q(0.25), max: q(0.75) };
 }
 
-// ---------- Must-haves panel ----------
-
-let mustSignature = "";   // rebuild the rows only when the set of must-haves changes (keeps focus while typing)
-
-function mustLabel(q) {
-  const size = q.part.sizeOptions ? ` (${q.part.sizeOptions[q.part.metric]})` : "";
-  return q.crit.parts.length > 1 ? `${q.crit.label}: ${q.part.label}${size}` : `${q.crit.label}${size}`;
-}
-
-/** The inline editor for one must-have: "at most [ 300000 ] $", "[25] to [60] in", or the yes/no answer. */
-function mustEditor(q) {
-  const p = q.part, r = p.require;
-  if (p.mode === "set") return `<select class="mregion">${Object.entries(HS.REGIONS)
-    .map(([id, x]) => `<option value="${id}" ${id === r.region ? "selected" : ""}>${x.label}</option>`).join("")}
-    ${r.region ? "" : `<option value="" selected>States you picked</option>`}</select>
-    <span class="hint">${r.states.join(", ")}</span>`;
-  if (p.mode === "bool") return `<span>${HS.describeRequire(p)}</span>`;
-  const unit = `<span class="hint">${p.unit || ""}</span>`;
-  const inp = (cls, v) => `<input type="number" step="any" class="${cls}" value="${v ?? ""}" placeholder="none">`;
-  const size = p.sizeOptions ? ` to a <select class="msize">${Object.entries(p.sizeOptions)
-    .map(([m, t]) => `<option value="${m}" ${m === p.metric ? "selected" : ""}>${t}</option>`).join("")}</select> city` : "";
-  if (r.min !== null && r.max !== null) return `${inp("mmin", r.min)} to ${inp("mmax", r.max)} ${unit}${size}`;
-  if (r.min !== null) return `at least ${inp("mmin", r.min)} ${unit}${size}`;
-  return `at most ${inp("mmax", r.max)} ${unit}${size}`;
-}
-
-function renderMustHaves() {
-  const el = document.getElementById("musthaves");
-  const reqs = analysis.reqs;
-  const sig = reqs.map((q) => `${q.key}:${q.part.metric}:${q.part.require.min === null}:${q.part.require.max === null}:` +
-    `${q.part.require.region}:${(q.part.require.states || []).join("")}`).join("|");
-  if (sig !== mustSignature) {
-    mustSignature = sig;
-    el.innerHTML = reqs.length ? reqs.map((q) => `<div class="must-row" data-key="${q.key}">
-        <div class="mtop"><b>${mustLabel(q)}</b>${q.part.require.auto ? ` <span class="hint">(slider at 10)</span>` : ""}
-          <button class="x" title="Remove this must-have" aria-label="Remove">\u00D7</button></div>
-        <div class="medit">${mustEditor(q)}</div>
-        <div class="mcount"></div></div>`).join("")
-      : `<p class="hint">None yet. Click <b>Must-have</b> on any criterion, slide a nice-to-have to 10, or add one here.</p>`;
-    el.querySelectorAll(".must-row").forEach((row) => {
-      const q = reqs.find((x) => x.key === row.dataset.key);
-      const rerender = () => { rerenderParts(q.crit); schedule(); };
-      row.querySelector(".x").addEventListener("click", () => {
-        q.part.require = { ...q.part.require, on: false, auto: false };
-        if (q.crit.weight >= HS.MUST_AT) q.crit.weight = HS.MUST_AT - 1;   // a 10 always means must-have, so step back to 9
-        rerender();
+function partControls(crit, part, slot) {
+  const box = document.createElement("div");
+  box.className = "part";
+  box.dataset.crit = crit.id;
+  box.dataset.slot = slot;
+  const render = () => {
+    const req = part.require;
+    const reqRow = part.mode === "bool"
+      ? `<div class="row"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have: ${esc(HS.describeRequire(part).replace("Must be: ", ""))}</label></div>`
+      : `<div class="row"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have</label>
+          at least <input type="number" step="any" class="req-min" value="${req.min ?? ""}" placeholder="none">
+          at most <input type="number" step="any" class="req-max" value="${req.max ?? ""}" placeholder="none">
+          <span>${esc(part.unit || "")}</span></div>`;
+    box.innerHTML = `
+      <div class="part-title">${esc(part.label)} <span>${esc(HS.describePart(part))}</span></div>
+      <div class="hist-wrap"></div>
+      ${reqRow}
+      ${part.sizeOptions ? `<div class="row"><label>City size <select class="size">${Object.entries(part.sizeOptions)
+        .map(([m, t]) => `<option value="${m}" ${m === part.metric ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>` : ""}
+      ${crit.parts.length > 1 ? `<div class="row"><label>Share of "${esc(crit.label)}"
+        <input class="mix" type="range" min="0" max="5" step="1" value="${part.mix}"></label><span class="mixv">${part.mix}</span></div>` : ""}
+      ${part.mode === "band" ? curveEditor(part) : ""}`;
+    if ($(`.crit[data-id="${crit.id}"]`)?.classList.contains("open") || !document.body.contains(box)) $(".hist-wrap", box).innerHTML = histHtml(part);
+    $(".req-on", box).addEventListener("change", (e) => {
+      req.on = e.target.checked; req.auto = false;
+      if (req.on && part.mode !== "bool" && req.min === null && req.max === null) { Object.assign(req, startingLimit(part)); render(); }
+      schedule();
+    });
+    for (const [cls, key] of [[".req-min", "min"], [".req-max", "max"]]) {
+      $(cls, box)?.addEventListener("input", (e) => {
+        const v = e.target.value.trim() === "" ? null : Number(e.target.value);
+        if (v === null || Number.isFinite(v)) { req[key] = v; schedule(); }
       });
-      for (const [cls, key] of [[".mmin", "min"], [".mmax", "max"]]) {
-        row.querySelector(cls)?.addEventListener("input", (e) => {
-          const v = e.target.value.trim() === "" ? null : Number(e.target.value);
-          if (v === null || Number.isFinite(v)) { q.part.require[key] = v; q.part.require.auto = false; rerender(); }
-        });
-      }
-      row.querySelector(".msize")?.addEventListener("change", (e) => { q.part.metric = e.target.value; rerender(); });
-      row.querySelector(".mregion")?.addEventListener("change", (e) => { if (e.target.value) { HS.setLocation(settings, e.target.value); rerender(); } });
-    });
-    buildAddMust();
-  }
-  for (const q of reqs) {
-    const row = el.querySelector(`.must-row[data-key="${q.key}"]`);
-    if (!row) continue;
-    row.querySelector(".mcount").textContent = `removes ${q.removes.toLocaleString()}` +
-      (q.onlyThis ? ` · ${q.onlyThis.toLocaleString()} only by this` : "") +
-      (q.unknown ? ` · ${q.unknown.toLocaleString()} no data (${settings.missing === "drop" ? "removed" : "kept"})` : "");
-    row.querySelector(".mcount").classList.toggle("strong", q.onlyThis > 0);
-  }
-}
-
-/**
- * "+ Add a must-have": a type-to-filter list. Each option says exactly what it will add
- * ("Median home value at most $300,000"), so the limit is clear before clicking; it can be
- * edited in the Must-haves box afterwards.
- */
-function addOptions() {
-  const opts = Object.entries(HS.REGIONS).map(([id, r]) => ({
-    key: `region:${id}`, theme: "Location", text: `In the ${r.label}`, words: `location region state ${r.label} ${r.states.join(" ")}`,
-  }));
-  for (const c of settings.criteria) {
-    if (c.filterOnly) continue;
-    const theme = HS.THEMES.find((t) => t.id === c.theme).label;
-    c.parts.forEach((p, i) => {
-      if (HS.isActive(p)) return;
-      const limits = p.mode === "bool" || p.require.min !== null || p.require.max !== null ? {} : startingLimit(p);
-      const preview = { ...p, require: { ...p.require, ...limits } };
-      opts.push({ key: `${c.id}:${i}`, theme, text: HS.describeRequire(preview),
-        words: `${theme} ${c.label} ${p.label} ${HS.KEYWORDS[c.id] || ""}`.toLowerCase() });
-    });
-  }
-  return opts;
-}
-
-function renderAddList() {
-  const q = document.getElementById("add-must-q").value.trim().toLowerCase();
-  const list = document.getElementById("add-must-list");
-  const words = q.split(/\s+/).filter(Boolean);
-  // Every typed word must start a word in the option ("rain" finds rainfall, not terrain).
-  const starts = (hay, w) => hay.split(/[^a-z0-9.$]+/).some((x) => x.startsWith(w));
-  const hits = addOptions().filter((o) => words.every((w) => starts(`${o.text} ${o.words}`.toLowerCase(), w)));
-  let lastTheme = "";
-  list.innerHTML = hits.length ? hits.map((o) => {
-    const head = o.theme !== lastTheme ? `<div class="add-theme">${o.theme}</div>` : "";
-    lastTheme = o.theme;
-    return `${head}<button type="button" class="add-opt" data-key="${o.key}">${o.text}</button>`;
-  }).join("") : `<div class="hint">Nothing matches "${q}". Try: price, rain, frost, city, town, internet, doctors, crime, a region.</div>`;
-  list.hidden = false;
-  list.querySelectorAll(".add-opt").forEach((b) => b.addEventListener("mousedown", (e) => {
-    e.preventDefault();   // keep focus so the list doesn't close before the click lands
-    addMust(b.dataset.key);
-  }));
-}
-
-function addMust(key) {
-  const [cid, slot] = key.split(":");
-  if (cid === "region") HS.setLocation(settings, slot);
-  else {
-    const crit = critById(cid), part = crit.parts[Number(slot)];
-    if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
-    part.require = { ...part.require, on: true, auto: false };
-    rerenderParts(crit);
-  }
-  const box = document.getElementById("add-must-q");
-  box.value = "";
-  box.blur();
-  document.getElementById("add-must-list").hidden = true;
-  schedule();
-}
-
-function buildAddMust() { /* options are built fresh each time the list opens */ }
-
-{
-  const box = document.getElementById("add-must-q");
-  box.addEventListener("focus", renderAddList);
-  box.addEventListener("input", renderAddList);
-  box.addEventListener("blur", () => { document.getElementById("add-must-list").hidden = true; });
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") box.blur();
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const first = document.querySelector("#add-must-list .add-opt");
-      if (first) addMust(first.dataset.key);
     }
-  });
+    $(".size", box)?.addEventListener("change", (e) => {
+      part.metric = e.target.value;
+      if (view && view.crit === crit.id && view.part !== "score") view.part = part.metric;
+      schedule();
+    });
+    const mix = $(".mix", box);
+    if (mix) mix.addEventListener("input", () => { part.mix = Number(mix.value); $(".mixv", box).textContent = part.mix; schedule(); });
+    $$(".curve input", box).forEach((inp) => inp.addEventListener("change", () => {
+      const i = Number(inp.dataset.i), j = Number(inp.dataset.j), v = Number(inp.value);
+      if (!Number.isFinite(v)) return;
+      part.curve[i][j] = j === 1 ? Math.max(0, Math.min(100, v)) : v;
+      part.curve.sort((a, b) => a[0] - b[0]);
+      render(); schedule();
+    }));
+    $(".add-pt", box)?.addEventListener("click", () => {
+      const last = part.curve[part.curve.length - 1];
+      part.curve.push([last[0] * 1.5 || 1, last[1]]);
+      render(); schedule();
+    });
+    $(".del-pt", box)?.addEventListener("click", () => { if (part.curve.length > 2) { part.curve.pop(); render(); schedule(); } });
+  };
+  box._render = render;
+  render();
+  return box;
 }
 
-function updateCards() {
-  updateInfoButtons();
-  const shares = HS.shares(settings);
-  const byKey = Object.fromEntries(analysis.reqs.map((r) => [r.key, r]));
-  for (const crit of settings.criteria) {
-    const card = document.querySelector(`.crit[data-id="${crit.id}"]`);
-    if (!card) continue;
-    if (crit.filterOnly) { updateLocationCard(crit, card, byKey); continue; }
-    const state = HS.state(crit);
-    card.classList.toggle("off", state === "ignore");
-    const level = HS.levelOf(crit);
-    card.querySelectorAll(".levels .lv").forEach((b) => b.classList.toggle("on", b.dataset.level === level));
-    card.querySelector(".must-badge").hidden = !crit.parts.some(HS.isActive);
-    card.querySelector(".view-btn").classList.toggle("on", !!view && !view.info && view.crit === crit.id);
-    card.querySelectorAll(".dirsel").forEach((sel) => {
-      const part = crit.parts[Number(sel.dataset.slot)];
-      const cur = part.mode === "bool" ? String(part.good) : part.mode;
-      if (!sel.options.length) sel.innerHTML = HS.directionOptions(part).map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
-      if (document.activeElement !== sel) sel.value = cur;
-    });
-    const slider = card.querySelector(".weight");
-    if (document.activeElement !== slider) slider.value = crit.weight;
-    card.querySelector(".w").textContent = crit.weight || "off";
-    card.querySelector(".share").textContent = HS.isPreferred(crit) ? `${fmtPct(shares[crit.id])} of score` : "";
-    const noData = crit.parts.every((p) => Object.values(counties).every((c) => c.raw[p.metric] == null));
-    card.querySelector(".plain").textContent = HS.plainLine(crit) + (noData ? " · no data loaded yet" : "");
-    // Active requirements, each with what it removes.
-    card.querySelector(".reqs").innerHTML = crit.parts.map((part, i) => {
-      const r = byKey[HS.reqKey(crit, i)];
-      if (!r) return "";
-      return `<div class="cut">${HS.describeRequire(part)} · removes ${r.removes.toLocaleString()}` +
-        (r.onlyThis ? ` (${r.onlyThis.toLocaleString()} only by this)` : "") +
-        (r.unknown ? ` · ${r.unknown.toLocaleString()} no data` : "") + `</div>`;
-    }).join("");
-  }
-  document.querySelectorAll(".part[data-crit]").forEach((box) => {
-    const part = critById(box.dataset.crit).parts[Number(box.dataset.slot)];
-    box.querySelector(".hist").innerHTML = histHtml(part);
-  });
-  updateThemes();
+function curveEditor(part) {
+  const rows = part.curve.map(([x, y], i) => `<tr>
+      <td><input type="number" step="any" value="${x}" data-i="${i}" data-j="0" aria-label="value"></td>
+      <td>${esc(part.unit)} &rarr;</td><td><input type="number" step="1" min="0" max="100" value="${y}" data-i="${i}" data-j="1" aria-label="score"></td>
+      <td>points</td></tr>`).join("");
+  return `<div class="muted small" style="margin-top:8px">Ideal-range curve: value → score</div>
+    <table class="curve">${rows}</table>
+    <div class="row"><button class="btn sm add-pt">+ Point</button><button class="btn sm del-pt">− Point</button>
+    <span>Straight lines between points; flat beyond the ends.</span></div>`;
 }
 
 // ---------- histograms ----------
 
-const HIST_BINS = 40;
 const histCache = {};   // metric -> { lo, hi, bins, values } (values sorted; the data never changes)
 
 /**
@@ -799,7 +695,7 @@ function histogram(metric) {
   return (histCache[metric] = { lo, hi, bins, values: v });
 }
 
-/** Small SVG histogram with the requirement drawn on it, plus "N counties outside". */
+/** Small SVG histogram with the must-have limits drawn on it, plus "N counties outside". */
 function histHtml(part) {
   const req = part.require;
   if (part.mode === "bool") {
@@ -807,14 +703,14 @@ function histHtml(part) {
     const yes = vals.filter(Boolean).length;
     const cats = part.categories || ["No state income tax", "Has a state income tax"];
     const bad = part.good === false ? yes : vals.length - yes;
-    return `<div class="hist-note">${cats[0]}: ${(vals.length - yes).toLocaleString()} counties · ${cats[1]}: ${yes.toLocaleString()}.
-      Requiring it rules out ${bad.toLocaleString()}${req.on ? "" : " (not required)"}.</div>`;
+    return `<div class="hist-note">${esc(cats[0])}: <b>${fmtInt(vals.length - yes)}</b> counties · ${esc(cats[1])}: <b>${fmtInt(yes)}</b>.
+      As a must-have it removes ${fmtInt(bad)}${req.on ? "" : " (not on)"}.</div>`;
   }
   const h = histogram(part.metric);
-  if (!h) return "<div class='hint'>No data loaded yet.</div>";
+  if (!h) return "<div class='hist-note'>No data loaded yet.</div>";
   const { min, max } = req;
   const hasLimit = min !== null || max !== null;
-  const W = 240, H = 40, bw = W / HIST_BINS, peak = Math.max(...h.bins);
+  const W = 300, H = 46, bw = W / HIST_BINS, peak = Math.max(...h.bins);
   const xOf = (val) => Math.max(0, Math.min(W, ((val - h.lo) / (h.hi - h.lo)) * W));
   const inside = (val) => (min === null || val >= min) && (max === null || val <= max);
   const outCls = req.on ? "out" : "out-preview";
@@ -822,97 +718,381 @@ function histHtml(part) {
     if (!c) return "";
     const mid = h.lo + ((i + 0.5) * (h.hi - h.lo)) / HIST_BINS;
     const bh = Math.max(1.5, (c / peak) * (H - 2));
-    return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(H - bh).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${bh.toFixed(1)}"
+    return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(H - bh).toFixed(1)}" width="${(bw - 1).toFixed(1)}" height="${bh.toFixed(1)}" rx="1"
       class="${!hasLimit || inside(mid) ? "in" : outCls}"><title>${c} counties</title></rect>`;
   }).join("");
   const lines = [min, max].filter((x) => x !== null)
     .map((x) => `<line x1="${xOf(x)}" x2="${xOf(x)}" y1="0" y2="${H}" class="limit ${req.on ? "" : "preview"}"/>`).join("");
   const outside = h.values.filter((v) => !inside(v)).length;
   const short = (x) => fmtValue({ ...part, digits: Math.min(part.digits ?? 2, 2) }, roundNice(x));
-  const note = !hasLimit ? "Set a minimum or maximum to see what it removes."
-    : `${outside.toLocaleString()} of ${h.values.length.toLocaleString()} counties are outside this range` + (req.on ? "." : " (preview: not required yet).");
+  const note = !hasLimit ? "Set a minimum or maximum to see what it would remove."
+    : `<b>${fmtInt(outside)}</b> of ${fmtInt(h.values.length)} counties are outside this range` + (req.on ? "." : " (preview: not a must-have yet).");
   return `<svg class="hist" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
-      aria-label="Distribution of ${part.label} across counties">${bars}${lines}</svg>
+      aria-label="Distribution of ${esc(part.label)} across counties">${bars}${lines}</svg>
     <div class="hist-axis"><span>${short(h.lo)} or less</span><span>${short(h.hi)} or more</span></div>
     <div class="hist-note">${note}</div>`;
 }
 
-function partControls(crit, part, slot) {
-  const box = document.createElement("div");
-  box.className = "part";
-  box.dataset.crit = crit.id;
-  box.dataset.slot = slot;
-  const render = () => {
-    const req = part.require;
-    const reqRow = part.mode === "bool"
-      ? `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have: ${HS.describeRequire(part).replace("Must be: ", "")}</label></div>`
-      : `<div class="row req"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have</label>
-          at least <input type="number" step="any" class="req-min" value="${req.min ?? ""}" placeholder="none">
-          at most <input type="number" step="any" class="req-max" value="${req.max ?? ""}" placeholder="none">
-          <span class="hint">${part.unit || ""}</span></div>`;
-    box.innerHTML = `
-      <div><b>${part.label}</b> <span class="hint">${HS.describePart(part)}</span></div>
-      <div class="hist"></div>
-      ${reqRow}
-      ${part.sizeOptions ? `<div class="row"><label>City size</label><select class="size">${Object.entries(part.sizeOptions)
-        .map(([m, t]) => `<option value="${m}" ${m === part.metric ? "selected" : ""}>${t}</option>`).join("")}</select></div>` : ""}
-      ${crit.parts.length > 1 ? `<div class="row"><label>Share of "${crit.label}"</label>
-        <input class="mix" type="range" min="0" max="5" step="1" value="${part.mix}"><span class="mixv">${part.mix}</span></div>` : ""}
-      ${part.mode === "band" ? curveEditor(part) : ""}`;
-    box.querySelector(".req-on").addEventListener("change", (e) => { req.on = e.target.checked; req.auto = false; schedule(); });
-    for (const [cls, key] of [[".req-min", "min"], [".req-max", "max"]]) {
-      box.querySelector(cls)?.addEventListener("input", (e) => {
-        const v = e.target.value.trim() === "" ? null : Number(e.target.value);
-        if (v === null || Number.isFinite(v)) { req[key] = v; schedule(); }
-      });
-    }
-    box.querySelector(".size")?.addEventListener("change", (e) => {
-      part.metric = e.target.value;
-      if (view && view.crit === crit.id && view.part !== "score") view.part = part.metric;
-      schedule();
-    });
-    const mix = box.querySelector(".mix");
-    if (mix) mix.addEventListener("input", () => {
-      part.mix = Number(mix.value);
-      box.querySelector(".mixv").textContent = part.mix;
-      schedule();
-    });
-    box.querySelectorAll(".curve input").forEach((inp) => inp.addEventListener("change", () => {
-      const i = Number(inp.dataset.i), j = Number(inp.dataset.j);
-      const v = Number(inp.value);
-      if (!Number.isFinite(v)) return;
-      part.curve[i][j] = j === 1 ? Math.max(0, Math.min(100, v)) : v;
-      part.curve.sort((a, b) => a[0] - b[0]);
-      render();
-      schedule();
-    }));
-    box.querySelector(".add-pt")?.addEventListener("click", () => {
-      const last = part.curve[part.curve.length - 1];
-      part.curve.push([last[0] * 1.5 || 1, last[1]]);
-      render(); schedule();
-    });
-    box.querySelector(".del-pt")?.addEventListener("click", () => {
-      if (part.curve.length > 2) { part.curve.pop(); render(); schedule(); }
-    });
-  };
-  box._render = render;
-  render();
-  return box;
+// ---------- Must-haves panel ----------
+
+/** Does this county fail must-have `key` under the current missing-data policy? */
+const failsReq = (r, key) => r.fails.includes(key) || (settings.missing === "drop" && r.unknown.includes(key));
+
+/** Top card: how many counties are left, and a funnel applying must-haves biggest-first. */
+function renderFunnel() {
+  const el = $("#funnel");
+  const reqs = analysis.reqs;
+  const entries = Object.entries(results);
+  const n = entries.length;
+  if (!reqs.length) {
+    el.innerHTML = `<div class="funnel-card"><div class="funnel-top"><span class="big">${fmtInt(n)}</span><span>counties, no must-haves yet</span></div>
+      <div class="muted small">Pick a region below, add a must-have, or press <b>Must</b> on any priority.</div></div>`;
+    return;
+  }
+  const order = [...reqs].sort((a, b) => b.removes - a.removes);
+  let left = entries;
+  const steps = order.map((q) => { left = left.filter(([, r]) => !failsReq(r, q.key)); return { q, left: left.length }; });
+  const bar = (count) => `<span class="fbar"><span style="width:${(100 * count) / n}%"></span></span>`;
+  const unknown = entries.filter(([, r]) => r.passes && r.unknown.length).length;
+  el.innerHTML = `<div class="funnel-card">
+    <div class="funnel-top"><span class="big">${fmtInt(ranked.length)}</span><span>of ${fmtInt(n)} counties pass ${reqs.length > 1 ? `all ${reqs.length} must-haves` : "your must-have"}</span></div>
+    <div class="frow first"><span class="flabel">All counties</span>${bar(n)}<span class="fnum">${fmtInt(n)}</span></div>
+    ${steps.map(({ q, left: c }) => `<div class="frow"><span class="flabel" title="${esc(HS.describeRequire(q.part))}">${esc(HS.describeRequire(q.part))}</span>${bar(c)}<span class="fnum">${fmtInt(c)}</span></div>`).join("")}
+    ${unknown && settings.missing === "keep" ? `<div class="muted small" style="margin-top:6px">${fmtInt(unknown)} kept despite missing data.</div>` : ""}
+  </div>`;
 }
 
-function curveEditor(part) {
-  const rows = part.curve.map(([x, y], i) => `<tr>
-      <td><input type="number" step="any" value="${x}" data-i="${i}" data-j="0" aria-label="value"></td>
-      <td>${part.unit} &rarr;</td><td><input type="number" step="1" min="0" max="100" value="${y}" data-i="${i}" data-j="1" aria-label="score"></td>
-      <td>points</td></tr>`).join("");
-  return `<table class="curve">${rows}</table>
-    <div class="row"><button class="small add-pt">+ point</button><button class="small del-pt">- point</button>
-    <span class="hint">Straight lines between points; flat beyond the ends.</span></div>`;
+/** "Where": a region menu plus a state grid. Region = Location must-have (filter only). */
+function buildWhere() {
+  const crit = settings.criteria.find((c) => c.filterOnly);
+  const el = $("#where");
+  el.innerHTML = `<div class="where">
+    <div class="where-head"><b>Where</b><span class="muted where-sum"></span></div>
+    <select class="loc-region" aria-label="Region"><option value="">Anywhere in the lower 48</option>
+      ${Object.entries(HS.REGIONS).map(([id, r]) => `<option value="${id}">${esc(r.label)}</option>`).join("")}
+      <option value="custom">States I pick</option></select>
+    <details><summary>Pick states</summary>
+      <div class="state-grid">${HS.STATES.map((s) => `<label data-st="${s}"><input type="checkbox" value="${s}">${s}</label>`).join("")}</div>
+    </details></div>`;
+  $(".loc-region", el).addEventListener("change", (e) => {
+    const v = e.target.value;
+    const loc = settings.criteria.find((c) => c.filterOnly);
+    if (v === "") HS.setLocation(settings, null, []);
+    else if (v !== "custom") HS.setLocation(settings, v);
+    else { HS.setLocation(settings, null, loc.parts[0].require.states); $("details", el).open = true; }
+    schedule();
+  });
+  $$(".state-grid input", el).forEach((box) => box.addEventListener("change", () => {
+    const picked = $$(".state-grid input", el).filter((b) => b.checked).map((b) => b.value);
+    HS.setLocation(settings, null, picked);
+    schedule();
+  }));
+  return crit;
+}
+
+function updateWhere() {
+  const crit = settings.criteria.find((c) => c.filterOnly);
+  const el = $("#where .where");
+  if (!crit || !el) return;
+  const part = crit.parts[0], r = part.require, on = HS.isActive(part);
+  const sel = $(".loc-region", el);
+  if (document.activeElement !== sel) sel.value = !on ? "" : r.region || "custom";
+  $$(".state-grid label", el).forEach((lab) => {
+    const checked = on && r.states.includes(lab.dataset.st);
+    lab.classList.toggle("on", checked);
+    $("input", lab).checked = checked;
+  });
+  el.classList.toggle("active", on);
+  const q = analysis.reqs.find((x) => x.part === part);
+  $(".where-sum", el).textContent = on ? `${r.states.length} states · removes ${fmtInt(q ? q.removes : 0)}` : "no limit";
+}
+
+let mustSignature = "";   // rebuild the rows only when the set of must-haves changes (keeps focus while typing)
+
+function mustLabel(q) {
+  const size = q.part.sizeOptions ? ` (${q.part.sizeOptions[q.part.metric]})` : "";
+  return q.crit.parts.length > 1 ? `${q.crit.label}: ${q.part.label}${size}` : `${q.crit.label}${size}`;
+}
+
+/** The inline editor for one must-have: "at most [300000] $", "[25] to [60] in", or the yes/no answer. */
+function mustEditor(q) {
+  const p = q.part, r = p.require;
+  if (p.mode === "bool") return `<span>${esc(HS.describeRequire(p))}</span>`;
+  const unit = `<span>${esc(p.unit || "")}</span>`;
+  const inp = (cls, v) => `<input type="number" step="any" class="${cls}" value="${v ?? ""}" placeholder="none">`;
+  const size = p.sizeOptions ? `<span>to a</span><select class="msize">${Object.entries(p.sizeOptions)
+    .map(([m, t]) => `<option value="${m}" ${m === p.metric ? "selected" : ""}>${t}</option>`).join("")}</select><span>city</span>` : "";
+  if (r.min !== null && r.max !== null) return `${inp("mmin", r.min)}<span>to</span>${inp("mmax", r.max)}${unit}${size}`;
+  if (r.min !== null) return `<span>at least</span>${inp("mmin", r.min)}${unit}${size}`;
+  return `<span>at most</span>${inp("mmax", r.max)}${unit}${size}`;
+}
+
+function renderMustHaves() {
+  const el = $("#musthaves");
+  const reqs = analysis.reqs.filter((q) => q.part.mode !== "set");   // Location has its own "Where" card
+  const sig = reqs.map((q) => `${q.key}:${q.part.metric}:${q.part.require.min === null}:${q.part.require.max === null}`).join("|");
+  if (sig !== mustSignature) {
+    mustSignature = sig;
+    el.innerHTML = reqs.length ? reqs.map((q) => `<div class="must-row" data-key="${q.key}">
+        <div class="mtop"><b>${esc(mustLabel(q))}</b>${q.part.require.auto ? `<span class="auto">from Must</span>` : ""}
+          <button class="icon-btn sm x" title="Remove this must-have" aria-label="Remove">${ICON.x}</button></div>
+        <div class="medit">${mustEditor(q)}</div>
+        <div class="mcount"></div></div>`).join("")
+      : `<div class="must-empty">No must-haves yet. Add one below, or press <b>Must</b> on a priority.</div>`;
+    $$(".must-row", el).forEach((row) => {
+      const q = reqs.find((x) => x.key === row.dataset.key);
+      const rerender = () => { rerenderParts(q.crit); schedule(); };
+      $(".x", row).addEventListener("click", () => {
+        q.part.require = { ...q.part.require, on: false, auto: false };
+        if (q.crit.weight >= HS.MUST_AT) q.crit.weight = HS.MUST_AT - 1;   // a 10 always means must-have, so step back to 9
+        rerender();
+      });
+      for (const [cls, key] of [[".mmin", "min"], [".mmax", "max"]]) {
+        $(cls, row)?.addEventListener("input", (e) => {
+          const v = e.target.value.trim() === "" ? null : Number(e.target.value);
+          if (v === null || Number.isFinite(v)) { q.part.require[key] = v; q.part.require.auto = false; rerender(); }
+        });
+      }
+      $(".msize", row)?.addEventListener("change", (e) => { q.part.metric = e.target.value; rerender(); });
+    });
+  }
+  for (const q of reqs) {
+    const row = $(`.must-row[data-key="${q.key}"]`, el);
+    if (!row) continue;
+    const c = $(".mcount", row);
+    c.textContent = `Removes ${fmtInt(q.removes)}` + (q.onlyThis ? ` · ${fmtInt(q.onlyThis)} only by this one` : "") +
+      (q.unknown ? ` · ${fmtInt(q.unknown)} have no data (${settings.missing === "drop" ? "removed" : "kept"})` : "");
+    c.classList.toggle("strong", q.onlyThis > 0);
+  }
+}
+
+/**
+ * "Add a must-have": a type-to-filter list. Each option says exactly what it will add
+ * ("Median home value at most $300,000"), so the limit is clear before clicking; it can be
+ * edited afterwards.
+ */
+function addOptions() {
+  const opts = Object.entries(HS.REGIONS).map(([id, r]) => ({
+    key: `region:${id}`, theme: "Location", text: `In the ${r.label}`, words: `location region state ${r.label} ${r.states.join(" ")}`,
+  }));
+  for (const c of settings.criteria) {
+    if (c.filterOnly) continue;
+    const theme = HS.THEMES.find((t) => t.id === c.theme).label;
+    c.parts.forEach((p, i) => {
+      if (HS.isActive(p)) return;
+      const limits = p.mode === "bool" || p.require.min !== null || p.require.max !== null ? {} : startingLimit(p);
+      const preview = { ...p, require: { ...p.require, ...limits } };
+      opts.push({ key: `${c.id}:${i}`, theme, text: HS.describeRequire(preview),
+        words: `${theme} ${c.label} ${p.label} ${HS.KEYWORDS[c.id] || ""}`.toLowerCase() });
+    });
+  }
+  return opts;
+}
+
+function renderAddList() {
+  const q = $("#add-must-q").value.trim().toLowerCase();
+  const list = $("#add-must-list");
+  const words = q.split(/\s+/).filter(Boolean);
+  // Every typed word must start a word in the option ("rain" finds rainfall, not terrain).
+  const starts = (hay, w) => hay.split(/[^a-z0-9.$]+/).some((x) => x.startsWith(w));
+  const hits = addOptions().filter((o) => words.every((w) => starts(`${o.text} ${o.words}`.toLowerCase(), w)));
+  let lastTheme = "";
+  list.innerHTML = hits.length ? hits.map((o) => {
+    const head = o.theme !== lastTheme ? `<div class="add-theme">${esc(o.theme)}</div>` : "";
+    lastTheme = o.theme;
+    return `${head}<button type="button" class="add-opt" data-key="${o.key}">${esc(o.text)}</button>`;
+  }).join("") : `<div class="muted small" style="padding:8px">Nothing matches "${esc(q)}". Try price, rain, frost, city, lake, internet, doctors, crime, or a region.</div>`;
+  list.hidden = false;
+  $$(".add-opt", list).forEach((b) => b.addEventListener("mousedown", (e) => {
+    e.preventDefault();   // keep focus so the list doesn't close before the click lands
+    addMust(b.dataset.key);
+  }));
+}
+
+function addMust(key) {
+  const [cid, slot] = key.split(":");
+  if (cid === "region") HS.setLocation(settings, slot);
+  else {
+    const crit = critById(cid), part = crit.parts[Number(slot)];
+    if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
+    part.require = { ...part.require, on: true, auto: false };
+    rerenderParts(crit);
+  }
+  const box = $("#add-must-q");
+  box.value = "";
+  box.blur();
+  $("#add-must-list").hidden = true;
+  schedule();
+}
+
+{
+  const box = $("#add-must-q");
+  box.addEventListener("focus", renderAddList);
+  box.addEventListener("input", renderAddList);
+  box.addEventListener("blur", () => { $("#add-must-list").hidden = true; });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") box.blur();
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = $("#add-must-list .add-opt");
+      if (first) addMust(first.dataset.key);
+    }
+  });
+}
+
+/** How far a near miss is off its limit, in words ("over by 40 per 100k"). */
+function missText(part, county) {
+  if (part.mode === "set") return `in ${county.raw.state}, outside your area`;
+  if (part.mode === "bool") return HS.describeRequire(part).replace("Must be: ", "needs: ");
+  const v = county.raw[part.metric];
+  const by = HS.missBy(part, county);
+  const over = part.require.max !== null && v > part.require.max;
+  // One extra digit, so 24.96 in vs a 25 in limit doesn't read as "25, under by 0".
+  const fine = { ...part, digits: (part.digits ?? 2) + 1 };
+  return `${fmtValue(fine, v)}, ${over ? "over" : "under"} by ${fmtValue(fine, roundNice(by))}`;
+}
+
+/** Counties that fail exactly one must-have, best match score first: the ones worth relaxing for. */
+function renderNearMisses() {
+  const el = $("#cutting");
+  if (!analysis.reqs.length || !analysis.nearMisses.length) { el.innerHTML = ""; return; }
+  const misses = analysis.nearMisses
+    .map((m) => ({ ...m, total: results[m.geoid].total }))
+    .sort((a, b) => (b.total ?? -1) - (a.total ?? -1));
+  const reqByKey = Object.fromEntries(analysis.reqs.map((q) => [q.key, q]));
+  const rows = misses.slice(0, NEAR_MISS_SHOWN).map((m) => {
+    const q = reqByKey[m.key];
+    return `<li data-geoid="${m.geoid}"><b>${esc(names[m.geoid])}</b>${badge(m.total)}
+      <span class="why">${esc(q.crit.label)}: ${esc(missText(q.part, counties[m.geoid]))}</span></li>`;
+  }).join("");
+  el.innerHTML = `<details class="near"><summary>Near misses <span>${fmtInt(misses.length)} counties fail exactly one must-have</span></summary>
+    <ol class="near-list">${rows}</ol></details>`;
+  const near = $("details.near", el);
+  near.open = !!ui.nearOpen;
+  near.addEventListener("toggle", () => { ui.nearOpen = near.open; saveUi(); });
+  $$(".near-list li", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
+}
+
+// ---------- Rankings panel ----------
+
+function renderTopList() {
+  const top = ranked.slice(0, TOP_N_LIST);
+  $("#rank-sub").textContent = ranked.length
+    ? `Top ${Math.min(TOP_N_LIST, ranked.length)} of ${fmtInt(ranked.length)} counties that pass every must-have. Click one to zoom.`
+    : "No counties pass your must-haves.";
+  const list = $("#top-list");
+  list.innerHTML = top.map(([g, r], i) => {
+    const [county, st] = splitName(names[g]);
+    const ex = HS.explain(settings, r);
+    const ups = ex.filter((e) => e.sub >= HS.STRONG).slice(0, 2).map((e) => `<span class="up">▲ ${esc(e.crit.label)}</span>`);
+    const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="down">▼ ${esc(e.crit.label)}</span>`);
+    return `<li data-geoid="${g}" class="${g === selectedId ? "sel" : ""}"><span class="rk">${i + 1}</span>
+      <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(r.total)}
+      <span class="why">${[...ups, ...downs].join(" &nbsp; ") || "Balanced across your priorities"}</span></li>`;
+  }).join("");
+  $$("li", list).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
+}
+
+// ---------- county inspector ----------
+
+function zoomTo(g) {
+  const pad = window.innerWidth > 820 ? { top: 80, bottom: 80, left: 80, right: 460 } : 40;
+  map.fitBounds(bboxes[g], { padding: pad, maxZoom: 6.8 });
+  select(g);
+}
+
+function select(geoid) {
+  if (selectedId && map.getSource("counties")) setState(selectedId, { selected: false });
+  selectedId = geoid;
+  if (geoid) setState(geoid, { selected: true });
+  renderDetails(geoid);
+  $$("#top-list li").forEach((li) => li.classList.toggle("sel", li.dataset.geoid === geoid));
+}
+
+function ring(score) {
+  const r = 27, c = 2 * Math.PI * r, s = score ?? 0;
+  const [color] = scoreColors(score);
+  return `<svg class="ring" viewBox="0 0 64 64" aria-hidden="true">
+    <circle class="track" cx="32" cy="32" r="${r}" fill="none" stroke-width="6"/>
+    <circle cx="32" cy="32" r="${r}" fill="none" stroke="${color}" stroke-width="6" stroke-linecap="round"
+      stroke-dasharray="${(c * s) / 100} ${c}" transform="rotate(-90 32 32)"/>
+    <text x="32" y="38" text-anchor="middle">${score === null ? "–" : Math.round(score)}</text></svg>`;
+}
+
+function renderDetails(geoid) {
+  const el = $("#details");
+  if (!geoid) { el.hidden = true; return; }
+  const county = counties[geoid], r = results[geoid];
+  const [cname, st] = splitName(names[geoid]);
+  const status = r.passes
+    ? `<span class="status ok">${ICON.check} Passes every must-have</span>`
+    : `<span class="status bad">${ICON.ban} Removed: fails ${r.fails.length || "a"} must-have${r.fails.length === 1 ? "" : "s"}</span>`;
+  const meta = r.total === null ? `<b>Not enough data</b><span class="muted small">${r.nScores} of ${r.needed} scores needed</span>`
+    : `<b>${r.passes ? `#${fmtInt(ranks[geoid])} of ${fmtInt(ranked.length)}` : "Not ranked"}</b><span class="muted small">match score out of 100</span>`;
+
+  const crits = settings.criteria.filter((c) => !c.filterOnly);
+  const rowsFor = (list) => list.map((c) => {
+    const s = r.subs[c.id];
+    const vals = c.parts.map((p) => fmtValue(p, county.raw[p.metric])).join(" · ");
+    const extra = (c.extra || []).map((x) => county.raw[x.field]).filter((x) => x !== null && x !== undefined).join(" · ");
+    const [bg] = scoreColors(s);
+    return `<tr class="${HS.isPreferred(c) ? "" : "off"}"><td><div class="cn">${esc(c.label)}</div><div class="cv">${esc(vals)}${extra ? ` · ${esc(extra)}` : ""}</div></td>
+      <td class="sc"><span class="mini-bar"><span style="width:${s === null ? 0 : s}%;background:${bg}"></span></span><b>${s === null ? "–" : Math.round(s)}</b></td></tr>`;
+  }).join("");
+  const on = crits.filter(HS.isPreferred), off = crits.filter((c) => !HS.isPreferred(c));
+
+  el.innerHTML = `<div class="insp-head">
+      <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
+      <h2>${esc(cname)}</h2><div class="state">${esc(st)}</div>
+      <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
+    </div>
+    ${whyHtml(r)}
+    ${reqStatusHtml(geoid)}
+    <div class="insp-sec"><h3>Your priorities</h3>
+      ${on.length ? `<table class="crit-table">${rowsFor(on)}</table>` : `<p class="note">No priorities on.</p>`}</div>
+    <div class="insp-sec"><details><summary class="muted small" style="cursor:pointer">Everything else (${off.length} not scored, plus reference data)</summary>
+      <table class="crit-table" style="margin-top:6px">${rowsFor(off)}
+      ${HS.INFO_LAYERS.map((l) => `<tr class="off"><td colspan="2"><div class="cn">${esc(l.label)}</div><div class="cv">${l.parts
+        .map((p) => `${esc(p.label)} ${esc(fmtValue(p, county.raw[p.metric]))}`).join(" · ")}</div></td></tr>`).join("")}
+      </table></details></div>`;
+  $(".close", el).addEventListener("click", () => select(null));
+  el.hidden = false;
+}
+
+/**
+ * "Why this score": the match score as 50 (an average county) plus what each
+ * priority adds or subtracts. The deltas sum exactly to the score.
+ */
+function whyHtml(r) {
+  const ex = HS.explain(settings, r);
+  if (!ex.length) return "";
+  const maxAbs = Math.max(...ex.map((e) => Math.abs(e.delta)), 0.001);
+  const row = (e) => `<div class="why-row"><span class="wl">${esc(e.crit.label)}</span>
+      <span class="wbar"><span class="${e.delta >= 0 ? "up" : "down"}" style="width:${(50 * Math.abs(e.delta)) / maxAbs}%;
+        ${e.delta >= 0 ? "left:50%" : "right:50%"}"></span></span>
+      <span class="wv">${e.delta >= 0 ? "+" : "−"}${Math.abs(e.delta).toFixed(1)}</span></div>`;
+  return `<div class="insp-sec"><h3>Why this score</h3>
+    <p class="note">Starts at 50, an average county. Each priority pushes it up or down by how far its score is from 50, times its weight.</p>
+    ${ex.map(row).join("")}
+    <div class="why-row total"><span class="wl">Match score</span><span></span><span class="wv">${r.total.toFixed(1)}</span></div></div>`;
+}
+
+/** Every active must-have for this county: passes, fails (by how much), or can't check. */
+function reqStatusHtml(geoid) {
+  if (!analysis.reqs.length) return "";
+  const r = results[geoid];
+  const rows = analysis.reqs.map((q) => {
+    const status = r.fails.includes(q.key) ? `<span class="tag fail" title="${esc(missText(q.part, counties[geoid]))}">Fails</span>`
+      : r.unknown.includes(q.key) ? `<span class="tag unk">No data</span>` : `<span class="tag pass">Pass</span>`;
+    const detail = r.fails.includes(q.key) ? `<div class="muted small">${esc(missText(q.part, counties[geoid]))}</div>` : "";
+    return `<div class="req-row"><span>${esc(HS.describeRequire(q.part))}${detail}</span>${status}</div>`;
+  }).join("");
+  return `<div class="insp-sec"><h3>Must-haves</h3>${rows}</div>`;
 }
 
 // ---------- "Describe what you want" search ----------
 
-let lastQuery = null;   // { text, actions, unmatched } while the current settings come from a search
+let lastQuery = null;   // { text, actions, unmatched, chips } while the current settings come from a search
 
 /** Rebuild settings from the search's actions (all of them, or minus the ones the user removed). */
 function applySearch() {
@@ -920,195 +1100,102 @@ function applySearch() {
   settings = next;
   lastQuery.chips = chips;
   view = null;
-  syncModeControls();
+  mustSignature = "";
   buildCriteriaUI();
+  syncModeControls();
+  showPanel("criteria");
   schedule();
   renderUnderstood();
 }
 
-/** "Here's what I understood" chips (each removable) and any words the search didn't recognize. */
+/** "Here's what I understood": removable chips, and any words the search didn't recognize. */
 function renderUnderstood() {
-  const el = document.getElementById("understood");
+  const el = $("#understood");
   if (!lastQuery) { el.innerHTML = ""; return; }
   const chips = lastQuery.chips || [];
-  el.innerHTML = (chips.length
-      ? `<div class="u-title">Here's what I understood <span class="hint">(started from Balanced; adjust anything below)</span></div>
-         <div class="chips">${chips.map((c, i) => `<span class="chip"><span class="cphrase">"${c.phrase}"</span>
-           <span class="carrow">\u2192</span> ${c.text}<button type="button" class="cx" data-i="${i}" aria-label="Undo this">\u00D7</button></span>`).join("")}</div>`
-      : `<div class="u-title">I couldn't match anything.</div>
-         <div class="hint">Try words like: sunny, rain, good soil, cheap, low property tax, no income tax, rural, near a city,
-           near a town, internet, doctors, low crime, East Coast, Tennessee, under $250k, within 45 minutes.</div>`) +
-    (lastQuery.unmatched.length ? `<div class="hint">Didn't catch: ${lastQuery.unmatched.map((u) => `"${u}"`).join(", ")}</div>` : "");
-  el.querySelectorAll(".cx").forEach((b) => b.addEventListener("click", () => {
+  const chipText = (t) => t.replace(/^must-have: /, "").replace(/: nice to have (\d+)/, (m, n) => ` · weight ${n}`);
+  el.innerHTML = `<div class="understood">
+    <div class="u-head">${ICON.spark}<span>${chips.length ? "Here's what I understood" : "I couldn't match anything"}</span>
+      <button class="btn ghost sm" id="u-clear">Clear</button></div>
+    ${chips.length ? `<div class="chips">${chips.map((c, i) => `<span class="chip ${/^must-have/.test(c.text) || /must-have/.test(c.text) ? "must" : ""}">
+        <span class="cphrase">"${esc(c.phrase)}"</span> → ${esc(chipText(c.text))}
+        <button type="button" class="cx" data-i="${i}" aria-label="Undo this">${ICON.x}</button></span>`).join("")}</div>`
+      : `<div class="miss">Try words like sunny, good soil, cheap, low property tax, rural, near a city, on a lake, low crime, East Coast, Tennessee, under $250k, within 45 minutes.</div>`}
+    ${lastQuery.unmatched.length ? `<div class="miss">Didn't catch: ${lastQuery.unmatched.map((u) => `"${esc(u)}"`).join(", ")}</div>` : ""}
+  </div>`;
+  $$(".cx", el).forEach((b) => b.addEventListener("click", () => {
     // Chips line up with the merged actions applyQuery used; drop the matching action(s) and re-apply.
     const chip = lastQuery.chips[Number(b.dataset.i)];
     lastQuery.actions = lastQuery.actions.filter((a) => !chip.phrase.split(", ").includes(a.phrase) && a.phrase !== chip.phrase);
     applySearch();
   }));
+  $("#u-clear", el).addEventListener("click", () => { lastQuery = null; $("#search-text").value = ""; renderUnderstood(); });
 }
 
-document.getElementById("search").addEventListener("submit", (e) => {
+$("#search").addEventListener("submit", (e) => {
   e.preventDefault();
-  const text = document.getElementById("search-text").value.trim();
+  const text = $("#search-text").value.trim();
   if (!text) return;
   const { actions, unmatched } = HS.parseQuery(text);
   lastQuery = { text, actions, unmatched };
   applySearch();
 });
 
-// ---------- presets ----------
+// ---------- presets and settings ----------
 
 function buildPresets() {
-  const el = document.getElementById("presets");
-  el.innerHTML = HS.PRESETS.map((p) => `<button class="small preset" data-preset="${p.id}">${p.label}</button>`).join("");
-  el.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
-    // Replaces weights and requirements; keeps color, top-N, and missing-data choices.
+  const el = $("#presets");
+  el.innerHTML = HS.PRESETS.map((p) => `<button class="preset" data-preset="${p.id}"><span class="dot"></span>${esc(p.label)}</button>`).join("");
+  $$("[data-preset]", el).forEach((b) => b.addEventListener("click", () => {
+    // Replaces weights and must-haves; keeps color, top-N, and missing-data choices.
     settings = HS.applyPreset(b.dataset.preset, settings);
     lastQuery = null;
     renderUnderstood();
     view = null;
+    mustSignature = "";
     syncModeControls();
     buildCriteriaUI();
     schedule();
   }));
 }
 
-/** Highlight the preset the current settings started from, and say what it does. */
+/** Highlight the profile the current settings started from, and say what it does. */
 function syncPresets() {
-  document.querySelectorAll("[data-preset]").forEach((b) => b.classList.toggle("on", b.dataset.preset === settings.preset));
+  $$("[data-preset]").forEach((b) => b.classList.toggle("on", b.dataset.preset === settings.preset));
   const p = HS.PRESETS.find((x) => x.id === settings.preset);
-  document.getElementById("preset-blurb").textContent = p ? `${p.label}: ${p.blurb} Change anything below.`
-    : settings.preset === "search" ? "Settings from your search. Change anything below." : "";
+  $("#preset-blurb").textContent = p ? p.blurb : settings.preset === "search" ? "From your search. Change anything below." : "";
 }
 
-/** Put the color/top-N/missing-data controls in sync with settings (on load and after reset). */
+/** Put the settings popover controls in step with settings (on load and after reset). */
 function syncModeControls() {
   syncPresets();
-  document.getElementById("color-scale").value = settings.colorScale;
-  document.getElementById("top-n").value = settings.topN;
-  document.getElementById("missing").value = settings.missing;
+  $("#color-scale").value = settings.colorScale;
+  $("#top-n").value = settings.topN;
+  $("#missing").value = settings.missing;
 }
-document.getElementById("missing").addEventListener("change", (e) => { settings.missing = e.target.value; schedule(); });
-document.getElementById("color-scale").addEventListener("change", (e) => { settings.colorScale = e.target.value; schedule(); });
-document.getElementById("top-n").addEventListener("change", (e) => {
+$("#missing").addEventListener("change", (e) => { settings.missing = e.target.value; schedule(); });
+$("#color-scale").addEventListener("change", (e) => { settings.colorScale = e.target.value; schedule(); });
+$("#top-n").addEventListener("change", (e) => {
   const n = Math.max(0, Math.floor(Number(e.target.value) || 0));
   settings.topN = n; e.target.value = n; schedule();
 });
-buildPresets();
-syncModeControls();
-
-document.getElementById("reset").addEventListener("click", () => {
+$("#reset").addEventListener("click", () => {
   settings = HS.defaultSettings();
   lastQuery = null;
   renderUnderstood();
   view = null;
+  mustSignature = "";
   syncModeControls();
   buildCriteriaUI();
   schedule();
 });
-
-// ---------- top 25 ----------
-
-const TOP_N_LIST = 25;
-
-function renderTopList() {
-  const top = Object.entries(results)
-    .filter(([, r]) => r.passes && r.total !== null)
-    .sort((a, b) => b[1].total - a[1].total)
-    .slice(0, TOP_N_LIST);
-  const list = document.getElementById("top-list");
-  list.innerHTML = top.length
-    ? top.map(([g, r]) => `<li data-geoid="${g}">${names[g]}<span class="score">${Math.round(r.total)}</span>
-        <div class="why">${HS.reasons(settings, r)}${r.unknown.length ? " · some requirements unchecked (no data)" : ""}</div></li>`).join("")
-    : "<p class='hint'>No counties meet your requirements.</p>";
-  list.querySelectorAll("li").forEach((li) => li.addEventListener("click", () => {
-    const g = li.dataset.geoid;
-    map.fitBounds(bboxes[g], { padding: 120, maxZoom: 7.5 });
-    select(g);
-  }));
-}
-
-// ---------- county details ----------
-
-function select(geoid) {
-  if (selectedId) setState(selectedId, { selected: false });
-  selectedId = geoid;
-  if (geoid) setState(geoid, { selected: true });
-  renderDetails(geoid);
-}
-
-function renderDetails(geoid) {
-  const el = document.getElementById("details");
-  if (!geoid) { el.hidden = true; return; }
-  const county = counties[geoid], r = results[geoid];
-  const reqFor = (crit, keys) => crit.parts.map((p, i) => (keys.includes(HS.reqKey(crit, i)) ? p : null)).filter(Boolean);
-  const rows = settings.criteria.map((c) => {
-    const s = r.subs[c.id];
-    const pts = r.points[c.id];
-    const raws = c.parts.map((p) => `<div class="raw">${p.label}: <b>${fmtValue(p, county.raw[p.metric])}</b></div>`).join("") +
-      (c.extra || []).map((x) => `<div class="raw">${x.label}: <b>${county.raw[x.field] ?? "no data"}</b></div>`).join("");
-    const failed = reqFor(c, r.fails).map((p) => ` <span class="filtered">fails: ${HS.describeRequire(p)}</span>`).join("") +
-      reqFor(c, r.unknown).map((p) => ` <span class="hint">can't check: no data</span>`).join("");
-    const state = HS.state(c);
-    return `<div class="drow ${state === "ignore" ? "off" : ""}">
-      <div class="top"><span class="cname">${c.label}${failed}</span>
-        <span class="nums">score ${fmtScore(s)} · ${HS.isPreferred(c)
-          ? `weight ${c.weight} · ${pts === undefined ? "-" : pts.toFixed(1) + " pts"}` : STATE_LABEL[state]}</span></div>
-      <div class="bar"><span style="width:${s === null ? 0 : Math.max(0, Math.min(100, s))}%"></span></div>
-      ${raws}</div>`;
-  }).join("");
-  el.innerHTML = `<button class="close" aria-label="Close">×</button>
-    <h2>${names[geoid]}</h2>
-    <div class="total">Match score: <b>${r.total === null
-      ? `not enough data (${r.nScores} of ${r.needed} needed)` : Math.round(r.total) + " / 100"}</b></div>
-    ${r.passes ? "" : `<div class="filtered">Ruled out: fails ${r.fails.length || "missing-data"} requirement${r.fails.length === 1 ? "" : "s"}.</div>`}
-    ${whyHtml(r)}
-    ${reqStatusHtml(geoid)}
-    <h3 class="group-head">All criteria</h3>
-    ${rows}
-    ${HS.INFO_LAYERS.map((l) => `<div class="drow info"><div class="top"><span class="cname">${l.label}</span>
-      <span class="nums">not scored</span></div>${l.parts.map((p) =>
-        `<div class="raw">${p.label}: <b>${fmtValue(p, county.raw[p.metric])}</b></div>`).join("")}</div>`).join("")}
-    <p class="hint">Bar = 0-100 score for that criterion. Points = what it adds to the match score (they sum to the total).
-    Percentile scores are relative to all loaded counties.</p>`;
-  el.querySelector(".close").addEventListener("click", () => select(null));
-  el.hidden = false;
-}
-
-/**
- * "Why this score": the match score as 50 (an average county) plus what each
- * preference adds or subtracts. The deltas sum exactly to the score.
- */
-function whyHtml(r) {
-  const ex = HS.explain(settings, r);
-  if (!ex.length) return "";
-  const maxAbs = Math.max(...ex.map((e) => Math.abs(e.delta)), 0.001);
-  const row = (e) => `<div class="why-row"><span class="wl">${e.crit.label}</span>
-      <span class="wbar"><span class="${e.delta >= 0 ? "up" : "down"}" style="width:${(50 * Math.abs(e.delta)) / maxAbs}%;
-        ${e.delta >= 0 ? "left:50%" : "right:50%"}"></span></span>
-      <span class="wv">${e.delta >= 0 ? "+" : "\u2212"}${Math.abs(e.delta).toFixed(1)}</span></div>`;
-  return `<h3 class="group-head">Why this score</h3>
-    <div class="hint">Starts at 50 (an average county). Each preference adds or subtracts by how far its score is from 50, times its weight.</div>
-    ${ex.map(row).join("")}
-    <div class="why-row total"><span class="wl">Match score</span><span></span><span class="wv">${r.total.toFixed(1)}</span></div>`;
-}
-
-/** Every active requirement for this county: passes, fails (by how much), or can't check. */
-function reqStatusHtml(geoid) {
-  if (!analysis.reqs.length) return "";
-  const r = results[geoid];
-  const rows = analysis.reqs.map((q) => {
-    const status = r.fails.includes(q.key) ? `<span class="filtered">fails (${missText(q.part, counties[geoid])})</span>`
-      : r.unknown.includes(q.key) ? `<span class="hint">can't check: no data</span>` : `<span class="pass">passes</span>`;
-    return `<div class="req-row"><span>${HS.describeRequire(q.part)}</span>${status}</div>`;
-  }).join("");
-  return `<h3 class="group-head">Your must-haves</h3>${rows}`;
-}
+buildPresets();
+syncModeControls();
 
 // ---------- hover + click ----------
 
 function setUpMapInteraction() {
-  const tooltip = document.getElementById("tooltip");
+  const tooltip = $("#tooltip");
   let hoveredId = null;
   map.on("mousemove", "county-fill", (e) => {
     const id = e.features[0].id;
@@ -1117,7 +1204,7 @@ function setUpMapInteraction() {
       hoveredId = id;
       setState(id, { hover: true });
     }
-    tooltip.innerHTML = `<div class="name">${names[id]}</div><div>${tooltipText(id)}</div>`;
+    tooltip.innerHTML = `<div class="name">${esc(names[id])}</div><div class="sub">${tooltipText(id)}</div>`;
     const rect = map.getContainer().getBoundingClientRect();
     tooltip.style.left = `${rect.left + e.point.x + 14}px`;
     tooltip.style.top = `${rect.top + e.point.y + 14}px`;
@@ -1138,18 +1225,11 @@ function tooltipText(id) {
   if (!r) return "";
   if (view) {
     const crit = viewDef();
-    if (view.part === "score") return `${crit.label} score: ${fmtScore(r.subs[view.crit])}`;
+    if (view.part === "score") { const s = r.subs[view.crit]; return `${esc(crit.label)} score: ${s === null ? "no data" : Math.round(s)}`; }
     const part = crit.parts.find((p) => p.metric === view.part);
-    return `${part.label}: ${fmtValue(part, counties[id].raw[view.part])}`;
+    return `${esc(part.label)}: ${esc(fmtValue(part, counties[id].raw[view.part]))}`;
   }
-  if (!r.passes) return `ruled out (${r.fails.length || "missing data"})`;
-  return r.total === null ? "not enough data"
-    : `score ${Math.round(r.total)} · rank ${ranks[id].toLocaleString()} of ${ranks.n.toLocaleString()}`;
+  if (!r.passes) return `Removed by ${r.fails.length > 1 ? `${r.fails.length} must-haves` : "a must-have"}`;
+  return r.total === null ? "Not enough data"
+    : `Score ${Math.round(r.total)} · #${fmtInt(ranks[id])} of ${fmtInt(ranked.length)}`;
 }
-
-// ---------- tabs ----------
-
-document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => {
-  document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", b === btn));
-  document.querySelectorAll(".tab-body").forEach((s) => (s.hidden = s.id !== `tab-${btn.dataset.tab}`));
-}));
