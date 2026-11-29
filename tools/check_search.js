@@ -25,7 +25,7 @@ function run(text) {
 
 const CASES = [
   ["East Coast, very close to a city, lots of sun, very low property tax", (r) =>
-    r.states().length === 15 && r.weight("near_city") === 10 && r.req("near_city")?.max === 60 &&
+    r.states().length === 17 && r.weight("near_city") === 10 && r.req("near_city")?.max === 60 &&
     r.weight("solar") === 10 && r.req("solar")?.min === 2.4 && r.req("property_tax")?.max === 1],
   ["within an hour of a major city, median house under $300k", (r) =>
     r.req("near_city")?.max === 60 && r.metric("near_city") === "drive_min_250k" && r.req("cost", 0)?.max === 300000],
