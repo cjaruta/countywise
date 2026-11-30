@@ -1454,7 +1454,8 @@ function renderDetails(geoid) {
   const crits = settings.criteria.filter((c) => !c.filterOnly);
   const rowsFor = (list) => list.map((c) => {
     const s = r.subs[c.id];
-    const vals = c.parts.map((p) => fmtValue(p, county.raw[p.metric])).join(" · ");
+    const vals = c.parts.map((p) => (c.parts.length > 1 && HS.SHORT[p.metric] ? `${HS.SHORT[p.metric]} ` : "") +
+      fmtValue(p, county.raw[p.metric])).join(" · ");
     // Drive to a city: name the nearest city of the size picked ("to Knoxville, TN"), not every size's city.
     const sized = c.parts.find((p) => p.sizeOptions);
     const extra = sized ? (county.raw[sized.metric.replace("drive_min_", "city_")] ? `to ${county.raw[sized.metric.replace("drive_min_", "city_")]}` : "")

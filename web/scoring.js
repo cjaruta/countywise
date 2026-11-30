@@ -355,6 +355,20 @@ HS.INFO_LAYERS = [
 ];
 
 /** Deep copy of plain data (settings are plain objects and arrays). */
+// Short names for the parts of multi-part criteria, so the county card can say which number
+// is which ("100/20 available 6.9% · subscribe 78% · fiber 4%"), not just "6.9% · 78% · 4%".
+HS.SHORT = {
+  ghi_winter: "winter", ghi_annual: "annual", july_high_f: "July high", july_dewpoint_f: "dew point",
+  pct_lcc_1_3: "class I-III", pct_prime: "prime", pct_gentle_slope: "gentle land", relief_m: "relief",
+  pct_public_open: "open to public", pct_federal_land: "federal",
+  home_value_now: "home today", farmland_value_now: "farmland today", home_value: "ACS home", farmland_value_acre: "farmland 2022",
+  median_rent: "ACS rent", fmr_2br: "HUD 2-bed", unemployment_bls: "BLS 2025", unemployment_pct: "ACS",
+  density_per_sqmi: "density", rucc_2023: "USDA code",
+  pct_bb_100_20: "100/20 available", pct_broadband: "subscribe", pct_fiber: "fiber",
+  primary_care_per_100k: "doctors", drive_min_hospital: "hospital", violent_per_100k: "violent", property_per_100k: "property",
+  pm25_sat: "satellite", pm25: "CHR 2020", pct_pop_water_violation: "people affected", water_violation: "CHR flag",
+};
+
 HS.clone = (x) => JSON.parse(JSON.stringify(x));
 
 /** Fresh default settings: every criterion preferred at its default weight, nothing required. */
