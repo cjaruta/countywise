@@ -31,7 +31,7 @@ make serve                   # http://localhost:8000
 | 2 Growing season (validation) | [NOAA U.S. Climate Normals](https://www.ncei.noaa.gov/data/normals-annualseasonal/1991-2020/) | 1991-2020 | stations | Public domain |
 | 3 Rainfall | [PRISM](https://prism.oregonstate.edu) 30-year normals, PRISM Group, Oregon State University, accessed Nov 2026 | 1991-2020 | 800 m | Free with attribution |
 | Summer heat, mugginess, winter cold | [PRISM](https://prism.oregonstate.edu) monthly normals: July mean high (tmax), July mean dew point (tdmean), January mean low (tmin), accessed Nov 2026 | 1991-2020 | 800 m | Free with attribution |
-| 4 Soil | [USDA NRCS SSURGO via Soil Data Access](https://sdmdataaccess.sc.egov.usda.gov/) | current | county acreage | Public domain |
+| 4 Soil | [USDA NRCS SSURGO via Soil Data Access](https://sdmdataaccess.sc.egov.usda.gov/): county acreage tables, plus 400 sampled map points per county where the tables cover under half the land (96 counties; checked within 2 points of the tables on 25 counties) | current | county acreage / sampled map | Public domain |
 | 5 Terrain | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) elevation | current | 60 m (resampled) | Public domain |
 | 6, 8, 11 Population | [Census Population Estimates](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/) | 2020-2025 | county | Public domain |
 | 6 Rural-urban code | [USDA ERS Rural-Urban Continuum Codes](https://www.ers.usda.gov/data-products/rural-urban-continuum-codes) | 2023 | county | Public domain |
@@ -49,7 +49,8 @@ make serve                   # http://localhost:8000
 | Drought | [U.S. Drought Monitor](https://droughtmonitor.unl.edu/), National Drought Mitigation Center / USDA / NOAA | 2001-2025 weekly | county | Public domain (credit NDMC) |
 | Crime | [FBI Crime Data Explorer](https://cde.ucr.cjis.gov/) Return A master files (`master_files/reta/reta-2022.zip` to `reta-2025.zip`, pooled over each county's well-reported years); agency locations from the CDE API (free api.data.gov key) | 2022-2025 | police agency, summed to county | Public domain (U.S. government work) |
 | Water (coast, Great Lakes) | [Census TIGER/Line coastline](https://www2.census.gov/geo/tiger/TIGER2025/COASTLINE/) | 2025 | lines | Public domain |
-| Water (lakes, rivers) | [Natural Earth](https://www.naturalearthdata.com/) 1:10m lakes, North America lakes, rivers | v5 | 1:10,000,000 | Public domain |
+| Water (lakes) | [HydroLAKES v1.0](https://www.hydrosheds.org/products/hydrolakes) (Messager et al. 2016, HydroSHEDS), combined with Natural Earth 1:10m lakes | v1.0 | lakes of 10+ ha | CC-BY 4.0 / public domain |
+| Water (rivers) | [Natural Earth](https://www.naturalearthdata.com/) 1:10m rivers | v5 | 1:10,000,000 | Public domain |
 | Water share | Census county ALAND / AWATER | 2025 | county | Public domain |
 | Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |

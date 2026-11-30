@@ -22,10 +22,22 @@ WHERE name IN ('Atlantic', 'Pacific', 'Gulf', 'Great Lakes');
 CREATE INDEX ON cw_coast USING gist (g);
 
 -- The five Great Lakes are handled by the coastline above, so the "large lake"
--- test is about inland lakes and reservoirs only.
-CREATE TEMP TABLE cw_lake AS
+-- test is about inland lakes and reservoirs only. Lakes come from HydroLAKES (
+-- every lake of 10+ ha; loaded at 1+ sq km); a lake HydroLAKES leaves unnamed takes
+-- the name of the Natural Earth lake it overlaps, if any.
+CREATE TEMP TABLE cw_ne_lake AS
 SELECT name, ST_Transform(ST_MakeValid(geom), 5070) AS g FROM water_lakes
-WHERE coalesce(name, '') NOT IN ('Lake Superior', 'Lake Michigan', 'Lake Huron', 'Lake Erie', 'Lake Ontario');
+WHERE name IS NOT NULL AND name NOT IN ('Lake Superior', 'Lake Michigan', 'Lake Huron', 'Lake Erie', 'Lake Ontario');
+CREATE INDEX ON cw_ne_lake USING gist (g);
+
+-- Both sources together (a gap-fill): a county counts if either draws enough lake in it,
+-- so lakes HydroLAKES outlines differently (Lake Lanier's arms, Saginaw Bay) are kept.
+CREATE TEMP TABLE cw_lake AS
+SELECT coalesce(h.name, (SELECT n.name FROM cw_ne_lake n WHERE ST_Intersects(n.g, h.g)
+                         ORDER BY ST_Area(n.g) DESC LIMIT 1)) AS name, h.g
+FROM (SELECT name, ST_Transform(ST_MakeValid(geom), 5070) AS g FROM water_hydrolakes) h
+UNION ALL
+SELECT name, g FROM cw_ne_lake;
 CREATE INDEX ON cw_lake USING gist (g);
 
 CREATE TEMP TABLE cw_great AS
@@ -50,11 +62,11 @@ WITH ocean AS (      -- ocean shoreline within 1 km of the county
            (SELECT gl.name FROM cw_great gl ORDER BY gl.g <-> c.g LIMIT 1) AS name
     FROM cw_county c
     WHERE EXISTS (SELECT 1 FROM cw_coast k WHERE k.name = 'Great Lakes' AND ST_DWithin(c.g, k.g, 1000))
-), lake AS (         -- at least 2 sq km of a large lake inside the county; name the biggest piece
+), lake AS (         -- at least 5 sq km (about 1,200 acres) of one lake inside the county; name the biggest piece
     SELECT DISTINCT ON (c.geoid) c.geoid, l.name,
            ST_Area(ST_Intersection(c.g, l.g)) / 1e6 AS sqkm
     FROM cw_county c JOIN cw_lake l ON ST_Intersects(c.g, l.g)
-    WHERE ST_Area(ST_Intersection(c.g, l.g)) >= 2e6
+    WHERE ST_Area(ST_Intersection(c.g, l.g)) >= 5e6
     ORDER BY c.geoid, ST_Area(ST_Intersection(c.g, l.g)) DESC
 ), river_len AS (    -- km of each major river within 2 km of the county (catches border rivers)
     SELECT c.geoid, coalesce(r.name, 'unnamed river') AS name,

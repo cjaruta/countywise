@@ -188,7 +188,7 @@ HS.DEFAULT_CRITERIA = [
       categories: ["Not on a Great Lake", "On a Great Lake"], catColors: ["#d9d9d9", "#2171b5"] }],
     extra: [{ field: "great_lake_name", label: "Lake" }] },
   { id: "lake", label: "Large lake or reservoir", theme: "water", weight: 0,
-    help: "At least 2 sq km of a lake or reservoir big enough to appear on Natural Earth's national map (about 500 lakes in the lower 48; the Great Lakes are counted separately).",
+    help: "At least 5 sq km (about 1,200 acres) of one lake or reservoir inside the county, from HydroLAKES (every lake of 10+ hectares) and Natural Earth combined. About a third of counties qualify; the Great Lakes are counted separately.",
     parts: [{ metric: "has_lake", label: "Large lake", unit: "", mode: "bool", good: true, mix: 1, categorical: true,
       categories: ["No large lake", "Has a large lake"], catColors: ["#d9d9d9", "#2171b5"] }],
     extra: [{ field: "lake_name", label: "Largest lake" }] },

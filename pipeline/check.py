@@ -96,8 +96,8 @@ RANGES = {
     "ghi_annual": (3, 6.5, 0),         # kWh/m2/day
     "ghi_winter": (0.8, 4.5, 0),
     "frost_free_days": (30, 366, 0),
-    "pct_lcc_1_3": (0, 100, 0.02),     # SSURGO acreage table gaps
-    "pct_prime": (0, 100, 0.02),
+    "pct_lcc_1_3": (0, 100, 0.002),    # gaps in SSURGO's acreage table are filled by sampling
+    "pct_prime": (0, 100, 0.002),
     "pct_gentle_slope": (0, 100, 0),
     "relief_m": (0, 3000, 0),
     "density_per_sqmi": (0, 75000, 0),  # Manhattan ~74k
@@ -256,7 +256,7 @@ def check_water(conn) -> None:
     """Water theme: plausible counts, and well-known counties land on the right side."""
     n = conn.execute(text("""SELECT count(*) FILTER (WHERE on_ocean), count(*) FILTER (WHERE on_great_lake),
         count(*) FILTER (WHERE has_lake), count(*) FILTER (WHERE has_river) FROM county_metrics""")).one()
-    ok(150 <= n[0] <= 300 and 60 <= n[1] <= 120 and 300 <= n[2] <= 900 and 600 <= n[3] <= 1300,
+    ok(150 <= n[0] <= 300 and 60 <= n[1] <= 120 and 900 <= n[2] <= 1400 and 600 <= n[3] <= 1300,   # lakes
        f"water counts: ocean {n[0]}, Great Lakes {n[1]}, large lake {n[2]}, major river {n[3]}")
     spots = {"25001": "on_ocean", "41007": "on_ocean", "17031": "on_great_lake",
              "32003": "has_lake", "28149": "has_river", "29510": "has_river"}
@@ -308,6 +308,18 @@ def check_bls(conn) -> None:
     # closely where ACS samples are large (r 0.41 under 10k people, 0.75 at 250k+).
     ok(r_big is not None and r_big > 0.6 and r > 0.35,
        f"BLS 2025 vs ACS 2020-2024 unemployment agree: r {r_big:.2f} in 250k+ counties (> 0.6), {r:.2f} overall (> 0.35)")
+
+
+def check_soil_sampling(conn) -> None:
+    """Soil sampled fill: sampling must land close to the full tabulation where both exist."""
+    from pipeline.sources.ssurgo import VALIDATION
+    if not VALIDATION.exists():
+        print("[skip] soil sampling validation not run yet (make pipeline STATES=ALL ONLY=soil)")
+        return
+    v = json.loads(VALIDATION.read_text())
+    ok(v["counties"] >= 20 and v["mae_lcc"] < 5 and v["mae_prime"] < 5,
+       f"soil sampling vs tabulation on {v['counties']} counties: off by {v['mae_lcc']:.1f} pts (class I-III), "
+       f"{v['mae_prime']:.1f} pts (prime); both under 5")
 
 
 def check_export(conn) -> None:
@@ -395,6 +407,7 @@ def main() -> int:
             check_comfort(conn)
             check_public_land(conn)
             check_bls(conn)
+            check_soil_sampling(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()
