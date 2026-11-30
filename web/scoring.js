@@ -594,7 +594,7 @@ HS.KEYWORDS = {
 
 // ---------- importance levels (the Off / Low / Med / High / Must buttons) ----------
 
-HS.LEVELS = [["off", "Off", 0], ["low", "Low", 3], ["med", "Med", 5], ["high", "High", 8], ["must", "Must", 10]];
+HS.LEVELS = [["off", "Off", 0], ["low", "Low", 3], ["med", "Med", 5], ["high", "High", 8], ["must", "Require", 10]];
 
 /** Which button a weight falls under (presets and searches can set in-between weights like 4 or 7). */
 HS.levelOf = (crit) => {

@@ -26,8 +26,8 @@
     </div>
     <form id="search" class="search" role="search">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="search-text" type="search" autocomplete="off" spellcheck="false" aria-label="Describe what you want"
-        placeholder="Describe your ideal place: on a lake, East Coast, homes under $300k, low crime">
+      <input id="search-text" type="search" autocomplete="off" spellcheck="false" aria-label="Describe your ideal place"
+        placeholder="Describe your ideal place, e.g. on a lake, homes under $300k, low crime">
       <kbd>Enter</kbd>
     </form>
     <div id="results-bar" class="stat" aria-live="polite"></div>
@@ -55,7 +55,7 @@
         </select></label>
       <label class="field"><span>Highlight only the top</span>
         <span class="inline"><input id="top-n" type="number" min="0" step="5" value="0"> counties <em>(0 = all)</em></span></label>
-      <label class="field"><span>A county has no data for a must-have</span>
+      <label class="field"><span>A county has no data for a filter</span>
         <select id="missing">
           <option value="drop">Remove it</option>
           <option value="keep">Keep it (flagged)</option>
@@ -66,27 +66,28 @@
 
   <div class="app">
     <nav class="rail" aria-label="Panels">
-      <button class="rail-btn active" data-panel="criteria" title="What matters">
+      <button class="rail-btn active" data-panel="criteria" title="Rank counties by what matters to you">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
-        <span>Priorities</span></button>
-      <button class="rail-btn" data-panel="filters" title="Must-haves">
+        <span>Preferences</span></button>
+      <button class="rail-btn" data-panel="filters" title="Hide counties that don't meet your limits">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
-        <span>Must-haves</span><b id="must-count" class="badge" hidden></b></button>
-      <button class="rail-btn" data-panel="rank" title="Top counties">
+        <span>Filters</span><b id="must-count" class="badge" hidden></b></button>
+      <button class="rail-btn" data-panel="rank" title="Best matches, best first">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
-        <span>Rankings</span></button>
+        <span>Results</span></button>
       <button class="rail-btn" data-panel="about" title="How it works">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
         <span>About</span></button>
     </nav>
 
     <aside class="panel" id="panel">
+      <div id="understood"></div>
       <section id="panel-criteria" class="panel-body">
         <div class="panel-head">
-          <h2>Priorities</h2>
-          <p>How much each criterion counts toward a county's match score. <b>Must</b> also makes it a dealbreaker.</p>
+          <h2>Preferences</h2>
+          <p>Rank counties by what matters to you. Higher settings count more toward the match score.
+            <b>Require</b> also adds a filter.</p>
         </div>
-        <div id="understood"></div>
         <div class="presets">
           <div class="eyebrow">Start from a profile</div>
           <div id="presets" class="preset-grid"></div>
@@ -97,17 +98,17 @@
 
       <section id="panel-filters" class="panel-body" hidden>
         <div class="panel-head">
-          <h2>Must-haves</h2>
-          <p>Dealbreakers. A county that fails any of these is removed from the map and rankings.</p>
+          <h2>Filters</h2>
+          <p>Only show counties that meet your limits. A county that fails any filter is grayed out and left out of the results.</p>
         </div>
         <div id="funnel"></div>
+        <div class="eyebrow with-line">Location</div>
         <div id="where"></div>
-        <div class="eyebrow with-line">Your must-haves</div>
+        <div class="eyebrow with-line">Your filters</div>
         <div id="musthaves"></div>
-        <div class="add-must">
-          <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-          <input id="add-must-q" type="search" autocomplete="off" aria-label="Add a must-have"
-            placeholder="Add a must-have: try price, rain, city, lake, crime">
+        <div class="add-filter">
+          <button id="add-filter-btn" class="btn add-filter-btn" aria-expanded="false">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add filter</button>
           <div id="add-must-list" class="add-list" hidden></div>
         </div>
         <div id="cutting"></div>
@@ -115,8 +116,8 @@
 
       <section id="panel-rank" class="panel-body" hidden>
         <div class="panel-head">
-          <h2>Rankings</h2>
-          <p id="rank-sub">Best matches among counties that pass every must-have. Click one to zoom to it.</p>
+          <h2>Results</h2>
+          <p id="rank-sub">Best matches among counties that pass your filters. Click one to zoom to it.</p>
         </div>
         <ol id="top-list" class="rank-list"></ol>
       </section>
@@ -127,20 +128,20 @@
           <p>Every county in the lower 48 gets a 0-100 score on each criterion, from free public data.</p>
         </div>
         <div class="prose">
-          <h3>Must-haves filter</h3>
+          <h3>Filters hide</h3>
           <p>Like filters on a car website: hard limits in real units (a median home under $300,000, a 100k+ city within
-            60 minutes, on a lake). A county that fails any must-have is grayed out and leaves the rankings.</p>
-          <h3>Priorities rank</h3>
+            60 minutes, on a lake). A county that fails any filter is grayed out and leaves the results.</p>
+          <h3>Preferences rank</h3>
           <p>Your match score is a weighted average of the criteria you turned on. Low, Med, and High are weights 3, 5,
-            and 8, and each step doubles a criterion's pull, so High dominates. <b>Must</b> (10) also adds that criterion's
-            standard must-have.</p>
+            and 8, and each step doubles a criterion's pull, so High dominates. <b>Require</b> (10) also adds that
+            criterion's standard filter.</p>
           <h3>How criteria are scored</h3>
           <p>"More is better" and "less is better" criteria use <b>percentile rank</b>: a 90 means better than 90% of
             counties. "Ideal range" criteria use a curve you can edit under a criterion's details. Yes/no criteria score
             100 or 0.</p>
           <h3>Keep in mind</h3>
           <p>Counties are averages; big or mountainous counties hide a lot of variation. Race and ethnicity are shown for
-            information only and never affect scores. A county needs data for two-thirds of your priorities to get a score.</p>
+            information only and never affect scores. A county needs data for two-thirds of your preferences to get a score.</p>
           <h3>Data sources</h3>
         </div>
         <div class="table-wrap">

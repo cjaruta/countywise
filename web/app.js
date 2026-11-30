@@ -249,7 +249,11 @@ map.once("load", async () => {
     bboxes[g] = [[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]];
     (stateCounties[c.name.slice(-2)] ||= []).push(g);
   }
-  if (states) { stateData = states.states; rankStates(); }
+  if (states) {
+    stateData = states.states;
+    rankStates();
+    stateOrder = Object.keys(stateData).sort((a, b) => stateData[a].name.localeCompare(stateData[b].name));
+  }
   $("#data-note").textContent = `${fmtInt(Object.keys(counties).length)} counties · data built ${metrics.generated}.`;
   dataReady = true;
   addCountyLayers();
@@ -344,7 +348,7 @@ function paintTotal() {
 
   const el = $("#legend");
   if (!shown.length) {
-    el.innerHTML = `<div class="title">No counties left</div><div class="sub">Loosen a must-have to bring some back.</div>`;
+    el.innerHTML = `<div class="title">No counties left</div><div class="sub">Loosen a filter to bring some back.</div>`;
     return;
   }
   const lo = absolute ? 0 : Math.min(...shown), hi = absolute ? 100 : Math.max(...shown);
@@ -355,7 +359,7 @@ function paintTotal() {
     <div class="ramp-labels">${edges.map((e) => `<span>${e}</span>`).join("")}</div>
     <div class="extra">
       ${topIds ? legendRow(p.faded, `Passes, outside your top ${settings.topN}`) : ""}
-      ${legendRow(p.filtered, "Removed by a must-have")}
+      ${legendRow(p.filtered, "Filtered out")}
       ${legendRow(p.nodata, "Not enough data")}
     </div>`;
 }
@@ -439,7 +443,7 @@ function renderBanner() {
 function renderStats() {
   const el = $("#results-bar");
   const n = ranked.length, all = Object.keys(results).length;
-  if (!n) { el.innerHTML = `<span class="none">No counties match</span><span class="muted">Loosen a must-have</span>`; return; }
+  if (!n) { el.innerHTML = `<span class="none">No counties match</span><span class="muted">Loosen a filter</span>`; return; }
   const [g, r] = ranked[0];
   el.innerHTML = `<span><span class="big">${fmtInt(n)}</span> of ${fmtInt(all)} counties match</span>
     <span class="sep"></span>
@@ -479,6 +483,10 @@ $("#theme-btn").addEventListener("click", () => {
 document.addEventListener("keydown", (e) => {
   const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
   if (e.key === "/" && !typing) { e.preventDefault(); $("#search-text").focus(); }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !typing && selectedState && !selectedId) {
+    e.preventDefault();
+    stepState(e.key === "ArrowLeft" ? -1 : 1);
+  }
   if (e.key === "Escape" && !typing) {
     if (selectedId) select(null);
     else if (selectedState) selectState(null);
@@ -556,7 +564,7 @@ function criterionRow(crit) {
   row.innerHTML = `
     <div class="crit-row">
       <button class="crit-main" aria-expanded="${!!ui.open[crit.id]}" title="Show details">
-        <span class="crit-name">${esc(crit.label)}<span class="share"></span><span class="pill must" hidden>Must</span><span class="pill nodata" hidden>No data</span></span>
+        <span class="crit-name">${esc(crit.label)}<span class="share"></span><span class="pill must" hidden>Filter</span><span class="pill nodata" hidden>No data</span></span>
       </button>
       ${levelButtons(crit.label)}
       <span class="crit-desc"></span>
@@ -653,7 +661,7 @@ function updateCriteria() {
     const on = crits.filter(HS.isPreferred).length;
     const must = crits.reduce((a, c) => a + c.parts.filter(HS.isActive).length, 0);
     const share = crits.reduce((a, c) => a + shares[c.id], 0);
-    $(".group-sum", sec).textContent = `${on} of ${crits.length} on` + (must ? ` · ${must} must-have${must > 1 ? "s" : ""}` : "");
+    $(".group-sum", sec).textContent = `${on} of ${crits.length} on` + (must ? ` · ${must} filter${must > 1 ? "s" : ""}` : "");
     $(".group-share", sec).textContent = share > 0 ? `${fmtPct(share)} of score` : "";
   }
 }
@@ -691,8 +699,8 @@ function partControls(crit, part, slot) {
   const render = () => {
     const req = part.require;
     const reqRow = part.mode === "bool"
-      ? `<div class="row"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have: ${esc(HS.describeRequire(part).replace("Must be: ", ""))}</label></div>`
-      : `<div class="row"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Must-have</label>
+      ? `<div class="row"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Use as a filter: ${esc(HS.describeRequire(part).replace("Must be: ", ""))}</label></div>`
+      : `<div class="row"><label><input type="checkbox" class="req-on" ${req.on ? "checked" : ""}> Use as a filter:</label>
           at least <input type="number" step="any" class="req-min" value="${req.min ?? ""}" placeholder="none">
           at most <input type="number" step="any" class="req-max" value="${req.max ?? ""}" placeholder="none">
           <span>${esc(part.unit || "")}</span></div>`;
@@ -712,10 +720,8 @@ function partControls(crit, part, slot) {
       schedule();
     });
     for (const [cls, key] of [[".req-min", "min"], [".req-max", "max"]]) {
-      $(cls, box)?.addEventListener("input", (e) => {
-        const v = e.target.value.trim() === "" ? null : Number(e.target.value);
-        if (v === null || Number.isFinite(v)) { req[key] = v; schedule(); }
-      });
+      const inp = $(cls, box);
+      if (inp) bindLimit(inp, (v) => { req[key] = v; schedule(); }, () => req[key], true);
     }
     $(".size", box)?.addEventListener("change", (e) => {
       part.metric = e.target.value;
@@ -777,7 +783,7 @@ function histogram(metric) {
 }
 
 /** Small SVG histogram with the must-have limits drawn on it, plus "N counties outside". */
-function histHtml(part) {
+function histHtml(part, compact = false) {
   const req = part.require;
   if (part.mode === "bool") {
     const vals = Object.values(counties).map((c) => c.raw[part.metric]).filter((x) => typeof x === "boolean");
@@ -785,7 +791,7 @@ function histHtml(part) {
     const cats = part.categories || ["No state income tax", "Has a state income tax"];
     const bad = part.good === false ? yes : vals.length - yes;
     return `<div class="hist-note">${esc(cats[0])}: <b>${fmtInt(vals.length - yes)}</b> counties · ${esc(cats[1])}: <b>${fmtInt(yes)}</b>.
-      As a must-have it removes ${fmtInt(bad)}${req.on ? "" : " (not on)"}.</div>`;
+      As a filter it removes ${fmtInt(bad)}${req.on ? "" : " (not on)"}.</div>`;
   }
   const h = histogram(part.metric);
   if (!h) return "<div class='hist-note'>No data loaded yet.</div>";
@@ -807,11 +813,11 @@ function histHtml(part) {
   const outside = h.values.filter((v) => !inside(v)).length;
   const short = (x) => fmtValue({ ...part, digits: Math.min(part.digits ?? 2, 2) }, roundNice(x));
   const note = !hasLimit ? "Set a minimum or maximum to see what it would remove."
-    : `<b>${fmtInt(outside)}</b> of ${fmtInt(h.values.length)} counties are outside this range` + (req.on ? "." : " (preview: not a must-have yet).");
+    : `<b>${fmtInt(outside)}</b> of ${fmtInt(h.values.length)} counties are outside this range` + (req.on ? "." : " (preview: not a filter yet).");
   return `<svg class="hist" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img"
       aria-label="Distribution of ${esc(part.label)} across counties">${bars}${lines}</svg>
     <div class="hist-axis"><span>${short(h.lo)} or less</span><span>${short(h.hi)} or more</span></div>
-    <div class="hist-note">${note}</div>`;
+    ${compact ? "" : `<div class="hist-note">${note}</div>`}`;
 }
 
 // ---------- Must-haves panel ----------
@@ -826,8 +832,8 @@ function renderFunnel() {
   const entries = Object.entries(results);
   const n = entries.length;
   if (!reqs.length) {
-    el.innerHTML = `<div class="funnel-card"><div class="funnel-top"><span class="big">${fmtInt(n)}</span><span>counties, no must-haves yet</span></div>
-      <div class="muted small">Pick a region below, add a must-have, or press <b>Must</b> on any priority.</div></div>`;
+    el.innerHTML = `<div class="funnel-card"><div class="funnel-top"><span class="big">${fmtInt(n)}</span><span>counties, no filters yet</span></div>
+      <div class="muted small">Pick a location below, or press <b>+ Add filter</b>.</div></div>`;
     return;
   }
   const order = [...reqs].sort((a, b) => b.removes - a.removes);
@@ -836,7 +842,7 @@ function renderFunnel() {
   const bar = (count) => `<span class="fbar"><span style="width:${(100 * count) / n}%"></span></span>`;
   const unknown = entries.filter(([, r]) => r.passes && r.unknown.length).length;
   el.innerHTML = `<div class="funnel-card">
-    <div class="funnel-top"><span class="big">${fmtInt(ranked.length)}</span><span>of ${fmtInt(n)} counties pass ${reqs.length > 1 ? `all ${reqs.length} must-haves` : "your must-have"}</span></div>
+    <div class="funnel-top"><span class="big">${fmtInt(ranked.length)}</span><span>of ${fmtInt(n)} counties left after ${reqs.length > 1 ? `${reqs.length} filters` : "1 filter"}</span></div>
     <div class="frow first"><span class="flabel">All counties</span>${bar(n)}<span class="fnum">${fmtInt(n)}</span></div>
     ${steps.map(({ q, left: c }) => `<div class="frow"><span class="flabel" title="${esc(HS.describeRequire(q.part))}">${esc(HS.describeRequire(q.part))}</span>${bar(c)}<span class="fnum">${fmtInt(c)}</span></div>`).join("")}
     ${unknown && settings.missing === "keep" ? `<div class="muted small" style="margin-top:6px">${fmtInt(unknown)} kept despite missing data.</div>` : ""}
@@ -848,7 +854,7 @@ function buildWhere() {
   const crit = settings.criteria.find((c) => c.filterOnly);
   const el = $("#where");
   el.innerHTML = `<div class="where">
-    <div class="where-head"><b>Where</b><span class="muted where-sum"></span></div>
+    <div class="where-head"><b>Only counties in</b><span class="muted where-sum"></span></div>
     <select class="loc-region" aria-label="Region"><option value="">Anywhere in the lower 48</option>
       ${Object.entries(HS.REGIONS).map(([id, r]) => `<option value="${id}">${esc(r.label)}</option>`).join("")}
       <option value="custom">States I pick</option></select>
@@ -898,41 +904,62 @@ function mustLabel(q) {
 /** The inline editor for one must-have: "at most [300000] $", "[25] to [60] in", or the yes/no answer. */
 function mustEditor(q) {
   const p = q.part, r = p.require;
-  if (p.mode === "bool") return `<span>${esc(HS.describeRequire(p))}</span>`;
+  if (p.mode === "bool") return `<span>${esc(HS.describeRequire(p).replace(/^Must be: /, "Only counties: "))}</span>`;
+  // The card title is the criterion ("Low cost"); the sentence names the measurement it limits.
+  const what = q.crit.parts.length > 1 ? "" : `<span class="mwhat">${esc(p.label)}</span>`;
   const unit = `<span>${esc(p.unit || "")}</span>`;
   const inp = (cls, v) => `<input type="number" step="any" class="${cls}" value="${v ?? ""}" placeholder="none">`;
   const size = p.sizeOptions ? `<span>to a</span><select class="msize">${Object.entries(p.sizeOptions)
     .map(([m, t]) => `<option value="${m}" ${m === p.metric ? "selected" : ""}>${t}</option>`).join("")}</select><span>city</span>` : "";
-  if (r.min !== null && r.max !== null) return `${inp("mmin", r.min)}<span>to</span>${inp("mmax", r.max)}${unit}${size}`;
-  if (r.min !== null) return `<span>at least</span>${inp("mmin", r.min)}${unit}${size}`;
-  return `<span>at most</span>${inp("mmax", r.max)}${unit}${size}`;
+  if (r.min !== null && r.max !== null) return `${what}<span>between</span>${inp("mmin", r.min)}<span>and</span>${inp("mmax", r.max)}${unit}${size}`;
+  if (r.min !== null) return `${what}<span>at least</span>${inp("mmin", r.min)}${unit}${size}`;
+  return `${what}<span>at most</span>${inp("mmax", r.max)}${unit}${size}`;
+}
+
+/**
+ * Wire a limit box so it never drops a filter mid-edit. Clearing the box to type a new
+ * number used to set the limit to "none", which turned the filter off and removed its card
+ * while you were still typing. Now only a complete number is applied; if the box is left
+ * empty or half-typed ("-", "1e"), the last good limit comes back when you leave it.
+ * allowEmpty: on leaving an empty box, clear that limit instead (Preferences details,
+ * where "none" is a real choice for one side of a range).
+ */
+function bindLimit(input, set, get, allowEmpty = false) {
+  input.addEventListener("input", () => {
+    const t = input.value.trim(), v = Number(t);
+    if (t !== "" && Number.isFinite(v)) set(v);
+  });
+  input.addEventListener("change", () => {
+    if (input.value.trim() === "" && allowEmpty) { set(null); return; }
+    const v = get();
+    input.value = v ?? "";
+  });
 }
 
 function renderMustHaves() {
   const el = $("#musthaves");
-  const reqs = analysis.reqs.filter((q) => q.part.mode !== "set");   // Location has its own "Where" card
+  const reqs = analysis.reqs.filter((q) => q.part.mode !== "set");   // Location has its own card
   const sig = reqs.map((q) => `${q.key}:${q.part.metric}:${q.part.require.min === null}:${q.part.require.max === null}`).join("|");
   if (sig !== mustSignature) {
     mustSignature = sig;
     el.innerHTML = reqs.length ? reqs.map((q) => `<div class="must-row" data-key="${q.key}">
-        <div class="mtop"><b>${esc(mustLabel(q))}</b>${q.part.require.auto ? `<span class="auto">from Must</span>` : ""}
-          <button class="icon-btn sm x" title="Remove this must-have" aria-label="Remove">${ICON.x}</button></div>
+        <div class="mtop"><b>${esc(mustLabel(q))}</b>${q.part.require.auto ? `<span class="auto">from Require</span>` : ""}
+          <button class="icon-btn sm x" title="Remove this filter" aria-label="Remove this filter">${ICON.x}</button></div>
         <div class="medit">${mustEditor(q)}</div>
+        <div class="mhist"></div>
         <div class="mcount"></div></div>`).join("")
-      : `<div class="must-empty">No must-haves yet. Add one below, or press <b>Must</b> on a priority.</div>`;
+      : `<div class="must-empty">No filters yet. Press <b>Add filter</b> below, or describe what you want in the search bar.</div>`;
     $$(".must-row", el).forEach((row) => {
       const q = reqs.find((x) => x.key === row.dataset.key);
       const rerender = () => { rerenderParts(q.crit); schedule(); };
       $(".x", row).addEventListener("click", () => {
         q.part.require = { ...q.part.require, on: false, auto: false };
-        if (q.crit.weight >= HS.MUST_AT) q.crit.weight = HS.MUST_AT - 1;   // a 10 always means must-have, so step back to 9
+        if (q.crit.weight >= HS.MUST_AT) q.crit.weight = HS.MUST_AT - 1;   // a 10 always means a filter, so step back to 9
         rerender();
       });
       for (const [cls, key] of [[".mmin", "min"], [".mmax", "max"]]) {
-        $(cls, row)?.addEventListener("input", (e) => {
-          const v = e.target.value.trim() === "" ? null : Number(e.target.value);
-          if (v === null || Number.isFinite(v)) { q.part.require[key] = v; q.part.require.auto = false; rerender(); }
-        });
+        const box = $(cls, row);
+        if (box) bindLimit(box, (v) => { q.part.require[key] = v; q.part.require.auto = false; rerender(); }, () => q.part.require[key]);
       }
       $(".msize", row)?.addEventListener("change", (e) => { q.part.metric = e.target.value; rerender(); });
     });
@@ -940,22 +967,23 @@ function renderMustHaves() {
   for (const q of reqs) {
     const row = $(`.must-row[data-key="${q.key}"]`, el);
     if (!row) continue;
+    $(".mhist", row).innerHTML = q.part.mode === "bool" ? "" : histHtml(q.part, true);
     const c = $(".mcount", row);
-    c.textContent = `Removes ${fmtInt(q.removes)}` + (q.onlyThis ? ` · ${fmtInt(q.onlyThis)} only by this one` : "") +
+    c.innerHTML = `Removes <b>${fmtInt(q.removes)}</b> ${q.removes === 1 ? "county" : "counties"}` +
+      (q.onlyThis ? ` · ${fmtInt(q.onlyThis)} only by this filter` : "") +
       (q.unknown ? ` · ${fmtInt(q.unknown)} have no data (${settings.missing === "drop" ? "removed" : "kept"})` : "");
     c.classList.toggle("strong", q.onlyThis > 0);
   }
 }
 
 /**
- * "Add a must-have": a type-to-filter list. Each option says exactly what it will add
- * ("Median home value at most $300,000"), so the limit is clear before clicking; it can be
- * edited afterwards.
+ * "Add filter": a list to browse, grouped by topic. Each option says exactly what it adds
+ * ("Median home value at most $300,000"), so the limit is clear before clicking; the
+ * number can be changed on the filter's card afterwards. Typing a sentence lives in one
+ * place only: the search bar at the top.
  */
 function addOptions() {
-  const opts = Object.entries(HS.REGIONS).map(([id, r]) => ({
-    key: `region:${id}`, theme: "Location", text: `In the ${r.label}`, words: `location region state ${r.label} ${r.states.join(" ")}`,
-  }));
+  const opts = [];
   for (const c of settings.criteria) {
     if (c.filterOnly) continue;
     const theme = HS.THEMES.find((t) => t.id === c.theme).label;
@@ -963,63 +991,47 @@ function addOptions() {
       if (HS.isActive(p)) return;
       const limits = p.mode === "bool" || p.require.min !== null || p.require.max !== null ? {} : startingLimit(p);
       const preview = { ...p, require: { ...p.require, ...limits } };
-      opts.push({ key: `${c.id}:${i}`, theme, text: HS.describeRequire(preview),
-        words: `${theme} ${c.label} ${p.label} ${HS.KEYWORDS[c.id] || ""}`.toLowerCase() });
+      opts.push({ key: `${c.id}:${i}`, theme, crit: c.label, text: HS.describeRequire(preview).replace(/^Must be: /, "") });
     });
   }
   return opts;
 }
 
 function renderAddList() {
-  const q = $("#add-must-q").value.trim().toLowerCase();
   const list = $("#add-must-list");
-  const words = q.split(/\s+/).filter(Boolean);
-  // Every typed word must start a word in the option ("rain" finds rainfall, not terrain).
-  const starts = (hay, w) => hay.split(/[^a-z0-9.$]+/).some((x) => x.startsWith(w));
-  const hits = addOptions().filter((o) => words.every((w) => starts(`${o.text} ${o.words}`.toLowerCase(), w)));
-  let lastTheme = "";
-  list.innerHTML = hits.length ? hits.map((o) => {
-    const head = o.theme !== lastTheme ? `<div class="add-theme">${esc(o.theme)}</div>` : "";
-    lastTheme = o.theme;
-    return `${head}<button type="button" class="add-opt" data-key="${o.key}">${esc(o.text)}</button>`;
-  }).join("") : `<div class="muted small" style="padding:8px">Nothing matches "${esc(q)}". Try price, rain, frost, city, lake, internet, doctors, crime, or a region.</div>`;
-  list.hidden = false;
-  $$(".add-opt", list).forEach((b) => b.addEventListener("mousedown", (e) => {
-    e.preventDefault();   // keep focus so the list doesn't close before the click lands
-    addMust(b.dataset.key);
-  }));
+  const groups = {};
+  for (const o of addOptions()) (groups[o.theme] ||= []).push(o);
+  list.innerHTML = Object.entries(groups).map(([theme, opts]) => `<div class="add-group">
+      <div class="add-theme">${esc(theme)}</div>
+      ${opts.map((o) => `<button type="button" class="add-opt" data-key="${o.key}"><span class="ao-crit">${esc(o.crit)}</span>
+        <span class="ao-text">${esc(o.text)}</span></button>`).join("")}</div>`).join("")
+    || `<div class="muted small" style="padding:8px">Every filter is already on.</div>`;
+  $$(".add-opt", list).forEach((b) => b.addEventListener("click", () => addMust(b.dataset.key)));
+}
+
+function toggleAddList(open) {
+  const list = $("#add-must-list"), btn = $("#add-filter-btn");
+  if (open) renderAddList();
+  list.hidden = !open;
+  btn.setAttribute("aria-expanded", String(open));
+  btn.classList.toggle("on", open);
 }
 
 function addMust(key) {
   const [cid, slot] = key.split(":");
-  if (cid === "region") HS.setLocation(settings, slot);
-  else {
-    const crit = critById(cid), part = crit.parts[Number(slot)];
-    if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
-    part.require = { ...part.require, on: true, auto: false };
-    rerenderParts(crit);
-  }
-  const box = $("#add-must-q");
-  box.value = "";
-  box.blur();
-  $("#add-must-list").hidden = true;
+  const crit = critById(cid), part = crit.parts[Number(slot)];
+  if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
+  part.require = { ...part.require, on: true, auto: false };
+  rerenderParts(crit);
+  toggleAddList(false);
   schedule();
 }
 
-{
-  const box = $("#add-must-q");
-  box.addEventListener("focus", renderAddList);
-  box.addEventListener("input", renderAddList);
-  box.addEventListener("blur", () => { $("#add-must-list").hidden = true; });
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") box.blur();
-    if (e.key === "Enter") {
-      e.preventDefault();
-      const first = $("#add-must-list .add-opt");
-      if (first) addMust(first.dataset.key);
-    }
-  });
-}
+$("#add-filter-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleAddList($("#add-must-list").hidden); });
+document.addEventListener("click", (e) => {
+  if (!$("#add-must-list").hidden && !e.target.closest(".add-filter")) toggleAddList(false);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#add-must-list").hidden) toggleAddList(false); });
 
 /** How far a near miss is off its limit, in words ("over by 40 per 100k"). */
 function missText(part, county) {
@@ -1046,7 +1058,7 @@ function renderNearMisses() {
     return `<li data-geoid="${m.geoid}"><b>${esc(names[m.geoid])}</b>${badge(m.total)}
       <span class="why">${esc(q.crit.label)}: ${esc(missText(q.part, counties[m.geoid]))}</span></li>`;
   }).join("");
-  el.innerHTML = `<details class="near"><summary>Near misses <span>${fmtInt(misses.length)} counties fail exactly one must-have</span></summary>
+  el.innerHTML = `<details class="near"><summary>Almost made it <span>${fmtInt(misses.length)} counties fail just one filter</span></summary>
     <ol class="near-list">${rows}</ol></details>`;
   const near = $("details.near", el);
   near.open = !!ui.nearOpen;
@@ -1059,8 +1071,8 @@ function renderNearMisses() {
 function renderTopList() {
   const top = ranked.slice(0, TOP_N_LIST);
   $("#rank-sub").textContent = ranked.length
-    ? `Top ${Math.min(TOP_N_LIST, ranked.length)} of ${fmtInt(ranked.length)} counties that pass every must-have. Click one to zoom.`
-    : "No counties pass your must-haves.";
+    ? `Top ${Math.min(TOP_N_LIST, ranked.length)} of ${fmtInt(ranked.length)} counties that pass your filters. Click one to zoom.`
+    : "No counties pass your filters.";
   const list = $("#top-list");
   list.innerHTML = top.map(([g, r], i) => {
     const [county, st] = splitName(names[g]);
@@ -1069,7 +1081,7 @@ function renderTopList() {
     const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="down">▼ ${esc(e.crit.label)}</span>`);
     return `<li data-geoid="${g}" class="${g === selectedId ? "sel" : ""}"><span class="rk">${i + 1}</span>
       <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(r.total)}
-      <span class="why">${[...ups, ...downs].join(" &nbsp; ") || "Balanced across your priorities"}</span></li>`;
+      <span class="why">${[...ups, ...downs].join(" &nbsp; ") || "Balanced across your preferences"}</span></li>`;
   }).join("");
   $$("li", list).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
 }
@@ -1100,13 +1112,14 @@ const STATE_FACTS = [
   ["rep_pct", "most", null, "Republican vote (2024)"],
   ["dem_pct", "most", null, "Democratic vote (2024)"],
 ];
+const RANK_ONLY = ["pop", "pct_broadband", "pct_with_children"];   // ranked for tiles and rows, never "stand outs"
 const STANDOUT_TOP = 3;   // a fact is a "stand out" if the state is in the top or bottom 3
 const PARTY = { R: "Republican", D: "Democratic", Split: "Split (no majority)", Nonpartisan: "Nonpartisan" };
 
 /** Rank every fact among the 48 states once, high to low (ties share a rank). */
 function rankStates() {
   const sts = Object.keys(stateData).filter((s) => s !== "DC");
-  for (const [key] of STATE_FACTS) {
+  for (const key of [...STATE_FACTS.map((f) => f[0]), ...RANK_ONLY]) {
     const vals = sts.map((s) => stateData[s][key]).filter((v) => v !== null);
     stateRanks[key] = {};
     for (const s of sts) {
@@ -1188,88 +1201,194 @@ const fmtMoney = (n) => n === null ? "no data" : `$${fmtInt(Math.round(n))}`;
 const fmtRate = (n, d = 1) => n === null ? "no data" : `${n.toFixed(d)}%`;
 const fmtSigned = (n) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 
-/** How the state does under the user's current settings (updates live). */
-function stateForYou(st) {
+/*
+ * The state card is laid out so every fact sits in the same place for every state:
+ * a fixed-height header, 8 key-number tiles in a fixed order, then tabs. The tab you're
+ * on and the scroll position carry over when you step to another state, and every row
+ * is always drawn ("None", "no data") instead of being skipped. The one list whose
+ * length varies ("Stands out for") is last on its tab, so it can't push anything.
+ */
+const STATE_TABS = [["overview", "Overview"], ["people", "People"], ["money", "Money"], ["politics", "Politics"], ["land", "Land"]];
+let stateOrder = [];   // state codes sorted by name, for the ‹ › arrows
+
+/** Step to the previous (-1) or next (+1) state by name, wrapping around. */
+function stepState(dir) {
+  if (!selectedState) return;
+  const i = stateOrder.indexOf(selectedState);
+  selectState(stateOrder[(i + dir + stateOrder.length) % stateOrder.length]);
+}
+
+/** Where a state sits among the 48: 0 = lowest value, 1 = highest. null for DC or no data. */
+function rankPos(key, st) {
+  const rk = stateRanks[key]?.[st];
+  if (!rk) return null;
+  const n = Object.keys(stateRanks[key]).length;
+  return n > 1 ? (rk.lo - 1) / (n - 1) : 0.5;
+}
+
+/** A thin track with a dot where the state sits, low on the left, high on the right. */
+const rankTrack = (key, st) => {
+  const x = rankPos(key, st);
+  return `<div class="t-track${x === null ? " none" : ""}">${x === null ? "" : `<span style="left:${(x * 100).toFixed(1)}%"></span>`}</div>`;
+};
+const fillTrack = (pct, cls = "") => `<div class="t-track fill ${cls}"><b style="width:${Math.max(0, Math.min(100, pct)).toFixed(1)}%"></b></div>`;
+const tile = (label, value, sub, track) => `<div class="tile"><div class="t-label">${label}</div>
+  <div class="t-value">${value}</div><div class="t-sub" title="${esc(sub.replace(/<[^>]+>/g, ""))}">${sub || "&nbsp;"}</div>${track}</div>`;
+/** "9th-highest of 48", or a note for DC (a city, so not ranked among states). */
+const rankText = (key, st, word = "highest") => (st === "DC" ? "Not ranked (a city)" : rankNote(key, st, word) || "no data");
+
+/** The counties of this state that pass the user's filters (updates live with the settings). */
+function statePass(st) {
   const gs = stateCounties[st] || [];
-  const pass = gs.filter((g) => results[g]?.passes && results[g].total !== null);
-  const best = pass.sort((a, b) => results[b].total - results[a].total).slice(0, 3);
-  const avg = pass.length ? pass.reduce((t, g) => t + results[g].total, 0) / pass.length : null;
-  const share = gs.length ? (100 * pass.length) / gs.length : 0;
-  return `<div class="insp-sec"><h3>For you</h3>
-    <div class="sf-big"><b>${fmtInt(pass.length)}</b> of ${fmtInt(gs.length)} counties match your must-haves</div>
-    <div class="sf-bar"><span style="width:${share}%"></span></div>
-    ${avg === null ? "" : `<p class="note">Average match score of those: <b>${Math.round(avg)}</b></p>`}
-    ${best.length ? `<ol class="sf-best">${best.map((g) => `<li data-geoid="${g}">${badge(results[g].total)}
-      <span>${esc(splitName(names[g])[0])}</span><span class="muted small">#${fmtInt(ranks[g])} in the U.S.</span></li>`).join("")}</ol>` : ""}
+  const pass = gs.filter((g) => results[g]?.passes && results[g].total !== null).sort((a, b) => results[b].total - results[a].total);
+  return { gs, pass };
+}
+
+function stateTiles(st) {
+  const d = stateData[st];
+  const { gs, pass } = statePass(st);
+  const margin = d.rep_pct - d.dem_pct;
+  const lead = `${margin >= 0 ? "R" : "D"} +${Math.abs(margin).toFixed(1)}`;
+  return `<div class="tiles">
+    ${tile("Population", fmtPop(d.pop), `${fmtSigned(d.pop_change_pct)} since 2020`, rankTrack("pop", st))}
+    ${tile("Typical home", fmtMoney(d.home_value), rankText("home_value", st), rankTrack("home_value", st))}
+    ${tile("Income tax", d.top_income_pct === 0 ? "None" : fmtRate(d.top_income_pct, 2),
+      d.top_income_pct === 0 ? "No state tax on wages" : `top rate · ${rankText("top_income_pct", st)}`, rankTrack("top_income_pct", st))}
+    ${tile("Sales tax", fmtRate(d.combined_sales_pct, 2), d.combined_sales_pct === 0 ? "No sales tax" : `state + local · ${rankText("combined_sales_pct", st)}`,
+      rankTrack("combined_sales_pct", st))}
+    ${tile("Rural", `${Math.round(d.pct_pop_rural)}%`, "of people live outside metros", rankTrack("pct_pop_rural", st))}
+    ${tile("2024 vote", lead, `R ${Math.round(d.rep_pct)}% · D ${Math.round(d.dem_pct)}%`,
+      `<div class="t-track vote-track"><b class="r" style="width:${d.rep_pct}%"></b><b class="o" style="width:${d.other_pct}%"></b><b class="d" style="width:${d.dem_pct}%"></b></div>`)}
+    ${tile("Growing season", `${Math.round(d.frost_free_days)} days`, rankText("frost_free_days", st, "longest"), rankTrack("frost_free_days", st))}
+    ${tile("Match your filters", `${fmtInt(pass.length)} <small>of ${fmtInt(gs.length)}</small>`, "counties", fillTrack(gs.length ? (100 * pass.length) / gs.length : 0, "acc"))}
   </div>`;
 }
 
-const stRow = (label, value, sub = "") => `<tr><td><div class="cn">${label}</div>${sub ? `<div class="cv">${sub}</div>` : ""}</td><td class="sv">${value}</td></tr>`;
+/** One fact row: label and a one-line note on the left, the value on the right. Always one line each. */
+const stRow = (label, value, sub = "") => `<div class="srow"><div class="sl"><div class="cn">${label}</div>
+  <div class="cv" title="${esc(String(sub).replace(/<[^>]+>/g, ""))}">${sub || "&nbsp;"}</div></div><div class="sv">${value}</div></div>`;
+const stSec = (title, body) => `<div class="insp-sec"><h3>${title}</h3>${body}</div>`;
+
+function tabOverview(st) {
+  const d = stateData[st];
+  const { gs, pass } = statePass(st);
+  const avg = pass.length ? pass.reduce((t, g) => t + results[g].total, 0) / pass.length : null;
+  const best = [0, 1, 2].map((i) => {
+    const g = pass[i];
+    return g ? `<li data-geoid="${g}">${badge(results[g].total)}<span class="nm">${esc(splitName(names[g])[0])}</span>
+        <span class="muted small">#${fmtInt(ranks[g])} in the U.S.</span></li>`
+      : `<li class="empty"><span class="score-badge ghost">–</span><span class="muted small">${i === 0 ? "No county here passes your filters" : ""}</span></li>`;
+  }).join("");
+  const chips = standouts(st);
+  return stSec("For you", `${stRow("Counties that pass your filters", `${fmtInt(pass.length)} of ${fmtInt(gs.length)}`,
+      `${gs.length ? Math.round((100 * pass.length) / gs.length) : 0}% of the state`)}
+      ${stRow("Average match score", avg === null ? "–" : Math.round(avg), "of the counties that pass")}
+      <div class="cn sub-h">Best matches</div><ol class="sf-best">${best}</ol>`) +
+    stSec("Stands out for", chips.length ? `<div class="chips">${chips.map((c) => `<span class="chip stand">${esc(c.text)}</span>`).join("")}</div>
+      <p class="note" style="margin:8px 0 0">Top or bottom 3 among the 48 lower states.</p>`
+      : `<p class="note" style="margin:0">${st === "DC" ? "DC is a city, so it isn't ranked against states." : "Nothing in the top or bottom 3 of the 48 states. A middle-of-the-road state."}</p>`);
+}
+
+function tabPeople(st) {
+  const d = stateData[st];
+  const cities = [0, 1, 2, 3, 4].map((i) => {
+    const c = d.cities[i];
+    return `<li><span class="ci">${i + 1}</span><span class="nm">${c ? esc(c.name) : "–"}</span><span class="cp">${c ? fmtPop(c.pop) : ""}</span></li>`;
+  }).join("");
+  const bar = (label, rural) => `<div class="ru-row"><span>${label}</span><div class="ru-bar"><span class="u" style="width:${100 - rural}%"></span><span class="r" style="width:${rural}%"></span></div><b>${Math.round(rural)}%</b></div>`;
+  return stSec("Size and growth", `
+      ${stRow("Population", fmtPop(d.pop), rankText("pop", st, "largest"))}
+      ${stRow("Growth since 2020", fmtSigned(d.pop_change_pct), rankText("pop_change_pct", st, "fastest"))}
+      ${stRow("People per sq mi", fmtInt(Math.round(d.density_per_sqmi)), rankText("density_per_sqmi", st, "most crowded"))}`) +
+    stSec("City or country", `<div class="ru">${bar("People", d.pct_pop_rural)}${bar("Land", d.pct_land_rural)}
+        <div class="ru-key"><span><i class="u"></i>Metro counties</span><span><i class="r"></i>Rural and small-town counties</span></div></div>
+      ${stRow("Live in a 1M+ metro", `${Math.round(d.pct_pop_big_metro)}%`, "of people")}
+      ${stRow("Within an hour of a 100k city", `${Math.round(d.pct_pop_near_city)}%`, "of people, by drive time")}`) +
+    stSec("Biggest cities", `<ol class="cities">${cities}</ol>`) +
+    stSec("Who lives there", `
+      ${stRow("Typical age", d.median_age.toFixed(1), rankText("median_age", st, "oldest"))}
+      ${stRow("Households with kids", fmtRate(d.pct_with_children, 0), rankText("pct_with_children", st))}
+      ${stRow("Bachelor's degree", fmtRate(d.pct_bachelors, 0), rankText("pct_bachelors", st))}
+      ${stRow("Home broadband", fmtRate(d.pct_broadband, 0), rankText("pct_broadband", st))}
+      ${stRow("Violent crime", d.violent_per_100k === null ? "no data" : `${Math.round(d.violent_per_100k)} per 100k`, rankText("violent_per_100k", st, "most"))}`);
+}
+
+function tabMoney(st) {
+  const d = stateData[st];
+  return stSec("Taxes", `
+      ${stRow("State income tax", d.top_income_pct === 0 ? "None" : fmtRate(d.top_income_pct, 2),
+        d.income_note ? esc(d.income_note) : d.top_income_pct === 0 ? "No state tax on wages" : `top rate · ${rankText("top_income_pct", st)}`)}
+      ${stRow("Sales tax", fmtRate(d.combined_sales_pct, 2), `${fmtRate(d.state_sales_pct, 2)} state + ${fmtRate(d.avg_local_sales_pct, 2)} avg local`)}
+      ${stRow("Property tax", fmtRate(d.property_tax_pct, 2), `of home value a year · ${rankText("property_tax_pct", st)}`)}`) +
+    stSec("Costs and incomes", `
+      ${stRow("Typical home value", fmtMoney(d.home_value), rankText("home_value", st))}
+      ${stRow("Typical household income", fmtMoney(d.median_income), rankText("median_income", st))}
+      ${stRow("Home value to income", d.home_value && d.median_income ? `${(d.home_value / d.median_income).toFixed(1)}x` : "no data", "years of income to buy a typical home")}
+      ${stRow("Farmland per acre", fmtMoney(d.farmland_value_acre), rankText("farmland_value_acre", st, "priciest"))}`) +
+    `<p class="note pad">Taxes: Tax Foundation, Jan 2026. "Typical" = county medians averaged by population.</p>`;
+}
+
+function tabPolitics(st) {
+  const d = stateData[st];
+  const vote = [["r", d.rep_pct, "Republican"], ["o", d.other_pct, "Other"], ["d", d.dem_pct, "Democratic"]];
+  const party = (x) => (x ? PARTY[x] || x : "–");
+  return stSec("2024 presidential vote", `<div class="vote">${vote.map(([c, v]) => `<span class="${c}" style="width:${v}%"></span>`).join("")}</div>
+      <div class="vote-key">${vote.map(([c, v, l]) => `<span><i class="${c}"></i>${l} ${v.toFixed(1)}%</span>`).join("")}</div>
+      ${stRow("Margin", `${d.rep_pct >= d.dem_pct ? "R" : "D"} +${Math.abs(d.rep_pct - d.dem_pct).toFixed(1)}`, "points between the two parties")}`) +
+    stSec("Who runs the state", `
+      ${stRow(st === "DC" ? "Mayor" : "Governor", party(d.governor))}
+      ${stRow(st === "DC" ? "Council" : st === "NE" ? "Legislature" : "State House", party(d.house), st === "NE" ? "one chamber, elected without parties" : "")}
+      ${stRow("State Senate", d.senate ? party(d.senate) : "–", d.senate ? "" : "no separate senate")}`) +
+    `<p class="note pad">Party control as of Oct 2026 (NCSL); winners of the Nov 2026 elections take office in January. Vote: MIT Election Lab. Shown for context, never scored.</p>`;
+}
+
+function tabLand(st) {
+  const d = stateData[st];
+  const n = (k) => `${fmtInt(d[k])} ${d[k] === 1 ? "county" : "counties"}`;
+  return stSec("Climate", `
+      ${stRow("Growing season", `${Math.round(d.frost_free_days)} days`, `${Math.round(d.frost_free_min)} to ${Math.round(d.frost_free_max)} across counties · ${rankText("frost_free_days", st, "longest")}`)}
+      ${stRow("Rain and snow", `${Math.round(d.precip_in)} in/yr`, `${Math.round(d.precip_min)} to ${Math.round(d.precip_max)} across counties · ${rankText("precip_in", st, "wettest")}`)}
+      ${stRow("Sun", `${d.ghi_annual.toFixed(2)} kWh/m²/day`, rankText("ghi_annual", st, "sunniest"))}`) +
+    stSec("Land", `
+      ${stRow("Land area", `${fmtInt(Math.round(d.land_sqmi))} sq mi`, `${fmtInt(d.n_counties)} counties`)}
+      ${stRow("Rural land", `${Math.round(d.pct_land_rural)}%`, "outside metro counties")}`) +
+    stSec("Water", `
+      ${stRow("On the ocean", n("n_ocean"))}
+      ${stRow("On a Great Lake", n("n_great_lake"))}
+      ${stRow("With a large lake", n("n_lake"))}
+      ${stRow("On a major river", n("n_river"))}`) +
+    `<p class="note pad">Climate is averaged by land area, so big counties count for their size.</p>`;
+}
+
+const STATE_TAB_BODY = { overview: tabOverview, people: tabPeople, money: tabMoney, politics: tabPolitics, land: tabLand };
 
 function renderStateCard(st) {
   const d = stateData[st], el = $("#details");
-  const chips = standouts(st);
-  const rural = d.pct_pop_rural, ruralLand = d.pct_land_rural;
-  const vote = [["r", d.rep_pct, "R"], ["d", d.dem_pct, "D"], ["o", d.other_pct, "Other"]];
-  const water = [d.n_ocean && `${d.n_ocean} on the ocean`, d.n_great_lake && `${d.n_great_lake} on a Great Lake`,
-    d.n_lake && `${d.n_lake} with a large lake`, d.n_river && `${d.n_river} on a major river`].filter(Boolean);
-  const income = d.top_income_pct === 0 ? "None" : `${d.top_income_pct.toFixed(2)}% top rate`;
-  const legislature = d.senate ? `House ${d.house}, Senate ${d.senate}` : st === "NE" ? "One nonpartisan chamber" : `Council ${d.house}`;
-
-  el.innerHTML = `<div class="insp-head">
-      <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
-      <h2>${esc(d.name)}</h2><div class="state">State overview · ${fmtInt(d.n_counties)} ${d.n_counties === 1 ? "county" : "counties"}</div>
-      <div class="insp-actions"><button class="btn sm primary explore-btn">Explore its counties</button></div>
+  const tab = STATE_TAB_BODY[ui.stateTab] ? ui.stateTab : "overview";
+  const keepScroll = el.dataset.kind === "state" ? el.scrollTop : 0;
+  el.dataset.kind = "state";
+  el.innerHTML = `<div class="insp-head st-head">
+      <div class="st-nav">
+        <button class="icon-btn sm prev" aria-label="Previous state" title="Previous state (left arrow)">‹</button>
+        <h2>${esc(d.name)}</h2>
+        <button class="icon-btn sm next" aria-label="Next state" title="Next state (right arrow)">›</button>
+        <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
+      </div>
+      <div class="st-sub"><span class="state">State overview · ${fmtInt(d.n_counties)} ${d.n_counties === 1 ? "county" : "counties"}</span>
+        <button class="btn sm primary explore-btn">Explore its counties</button></div>
     </div>
-    ${chips.length ? `<div class="insp-sec"><h3>Stands out for</h3><div class="chips">${chips.map((c) =>
-      `<span class="chip stand">${esc(c.text)}</span>`).join("")}</div>
-      ${st === "DC" ? "" : `<p class="note" style="margin:8px 0 0">Ranked among the 48 lower states.</p>`}</div>` : ""}
-    ${stateForYou(st)}
-    <div class="insp-sec"><h3>People and places</h3><table class="crit-table st-table">
-      ${stRow("Population", fmtPop(d.pop), `${fmtSigned(d.pop_change_pct)} since 2020 · ${rankNote("pop_change_pct", st, "fastest growth")}`)}
-      ${stRow("People per sq mi", fmtInt(Math.round(d.density_per_sqmi)), rankNote("density_per_sqmi", st, "most crowded"))}
-      </table>
-      <div class="ru"><div class="ru-row"><span>People</span><div class="ru-bar"><span class="u" style="width:${100 - rural}%"></span><span class="r" style="width:${rural}%"></span></div></div>
-        <div class="ru-row"><span>Land</span><div class="ru-bar"><span class="u" style="width:${100 - ruralLand}%"></span><span class="r" style="width:${ruralLand}%"></span></div></div>
-        <div class="ru-key"><span><i class="u"></i>Metro counties</span><span><i class="r"></i>Rural / small-town counties</span></div>
-        <p class="note" style="margin:4px 0 0">${Math.round(rural)}% of people and ${Math.round(ruralLand)}% of land are outside metro areas; ${Math.round(d.pct_pop_big_metro)}% live in a 1M+ metro and ${Math.round(d.pct_pop_near_city)}% within an hour's drive of a 100k city.</p></div>
-      <div class="cities"><div class="cn">Biggest cities</div><ol>${d.cities.map((c) => `<li><span>${esc(c.name)}</span><span>${fmtPop(c.pop)}</span></li>`).join("")}</ol></div>
-    </div>
-    <div class="insp-sec"><h3>Taxes and costs</h3><table class="crit-table st-table">
-      ${stRow("State income tax", income, d.income_note ? esc(d.income_note) : d.top_income_pct ? rankNote("top_income_pct", st) : "")}
-      ${stRow("Sales tax", fmtRate(d.combined_sales_pct, 2), `${fmtRate(d.state_sales_pct, 2)} state + ${fmtRate(d.avg_local_sales_pct, 2)} average local`)}
-      ${stRow("Property tax", fmtRate(d.property_tax_pct, 2), `of home value per year · ${rankNote("property_tax_pct", st)}`)}
-      ${stRow("Typical home value", fmtMoney(d.home_value), rankNote("home_value", st))}
-      ${stRow("Typical household income", fmtMoney(d.median_income), rankNote("median_income", st))}
-      ${stRow("Farmland per acre", fmtMoney(d.farmland_value_acre), rankNote("farmland_value_acre", st, "priciest"))}
-    </table></div>
-    <div class="insp-sec"><h3>Politics</h3>
-      <div class="cn small-label">2024 presidential vote</div>
-      <div class="vote">${vote.map(([c, v]) => `<span class="${c}" style="width:${v}%"></span>`).join("")}</div>
-      <div class="vote-key">${vote.map(([c, v, l]) => `<span><i class="${c}"></i>${l} ${v.toFixed(1)}%</span>`).join("")}</div>
-      <table class="crit-table st-table" style="margin-top:8px">
-        ${stRow(st === "DC" ? "Mayor" : "Governor", PARTY[d.governor] || d.governor)}
-        ${stRow("Legislature", legislature)}
-      </table>
-      <p class="note" style="margin:6px 0 0">Party control as of Oct 2026 (NCSL); winners of the Nov 2026 elections take office in January. Shown for context, never scored.</p>
-    </div>
-    <div class="insp-sec"><h3>Land and climate</h3><table class="crit-table st-table">
-      ${stRow("Growing season", `${Math.round(d.frost_free_days)} days`, `${Math.round(d.frost_free_min)} to ${Math.round(d.frost_free_max)} across counties`)}
-      ${stRow("Rain and snow", `${Math.round(d.precip_in)} in/yr`, `${Math.round(d.precip_min)} to ${Math.round(d.precip_max)} across counties · ${rankNote("precip_in", st, "wettest")}`)}
-      ${stRow("Sun", `${d.ghi_annual.toFixed(2)} kWh/m²/day`, rankNote("ghi_annual", st, "sunniest"))}
-      ${stRow("Water", water.length ? `${water.length} kinds` : "None major", water.length ? `Counties: ${water.join(", ")}` : "")}
-    </table></div>
-    <div class="insp-sec"><h3>Daily life</h3><table class="crit-table st-table">
-      ${stRow("Typical age", `${d.median_age.toFixed(1)}`, rankNote("median_age", st, "oldest"))}
-      ${stRow("Bachelor's degree", fmtRate(d.pct_bachelors), rankNote("pct_bachelors", st))}
-      ${stRow("Home broadband", fmtRate(d.pct_broadband), "")}
-      ${stRow("Violent crime", d.violent_per_100k === null ? "no data" : `${Math.round(d.violent_per_100k)} per 100k`, rankNote("violent_per_100k", st))}
-    </table>
-    <p class="note" style="margin:8px 0 0">County numbers combined: totals summed, shares and "typical" values averaged by population, climate by land area. Rural = USDA nonmetro counties. Taxes: Tax Foundation, Jan 2026. Vote: MIT Election Lab.</p></div>`;
+    ${stateTiles(st)}
+    <div class="st-tabs" role="tablist">${STATE_TABS.map(([id, label]) =>
+      `<button role="tab" data-tab="${id}" aria-selected="${id === tab}" class="${id === tab ? "on" : ""}">${label}</button>`).join("")}</div>
+    <div class="st-body" role="tabpanel">${STATE_TAB_BODY[tab](st)}</div>`;
   $(".close", el).addEventListener("click", () => selectState(null));
+  $(".prev", el).addEventListener("click", () => stepState(-1));
+  $(".next", el).addEventListener("click", () => stepState(1));
   $(".explore-btn", el).addEventListener("click", () => exploreState(st));
-  $$(".sf-best li", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
+  $$(".st-tabs button", el).forEach((b) => b.addEventListener("click", () => { ui.stateTab = b.dataset.tab; saveUi(); renderStateCard(st); }));
+  $$(".sf-best li[data-geoid]", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
   el.hidden = false;
+  el.scrollTop = keepScroll;
 }
 
 // ---------- county inspector ----------
@@ -1316,8 +1435,8 @@ function renderDetails(geoid) {
   const county = counties[geoid], r = results[geoid];
   const [cname, st] = splitName(names[geoid]);
   const status = r.passes
-    ? `<span class="status ok">${ICON.check} Passes every must-have</span>`
-    : `<span class="status bad">${ICON.ban} Removed: fails ${r.fails.length || "a"} must-have${r.fails.length === 1 ? "" : "s"}</span>`;
+    ? `<span class="status ok">${ICON.check} Passes every filter</span>`
+    : `<span class="status bad">${ICON.ban} Filtered out: fails ${r.fails.length || "a"} filter${r.fails.length === 1 ? "" : "s"}</span>`;
   const meta = r.total === null ? `<b>Not enough data</b><span class="muted small">${r.nScores} of ${r.needed} scores needed</span>`
     : `<b>${r.passes ? `#${fmtInt(ranks[geoid])} of ${fmtInt(ranked.length)}` : "Not ranked"}</b><span class="muted small">match score out of 100</span>`;
 
@@ -1332,6 +1451,7 @@ function renderDetails(geoid) {
   }).join("");
   const on = crits.filter(HS.isPreferred), off = crits.filter((c) => !HS.isPreferred(c));
 
+  el.dataset.kind = "county";
   el.innerHTML = `<div class="insp-head">
       <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
       <h2>${esc(cname)}</h2><div class="state">${esc(st)}</div>
@@ -1342,8 +1462,8 @@ function renderDetails(geoid) {
     </div>
     ${whyHtml(r)}
     ${reqStatusHtml(geoid)}
-    <div class="insp-sec"><h3>Your priorities</h3>
-      ${on.length ? `<table class="crit-table">${rowsFor(on)}</table>` : `<p class="note">No priorities on.</p>`}</div>
+    <div class="insp-sec"><h3>Your preferences</h3>
+      ${on.length ? `<table class="crit-table">${rowsFor(on)}</table>` : `<p class="note">No preferences on.</p>`}</div>
     <div class="insp-sec"><details><summary class="muted small" style="cursor:pointer">Everything else (${off.length} not scored, plus reference data)</summary>
       <table class="crit-table" style="margin-top:6px">${rowsFor(off)}
       ${HS.INFO_LAYERS.map((l) => `<tr class="off"><td colspan="2"><div class="cn">${esc(l.label)}</div><div class="cv">${l.parts
@@ -1369,7 +1489,7 @@ function whyHtml(r) {
         ${e.delta >= 0 ? "left:50%" : "right:50%"}"></span></span>
       <span class="wv">${e.delta >= 0 ? "+" : "−"}${Math.abs(e.delta).toFixed(1)}</span></div>`;
   return `<div class="insp-sec"><h3>Why this score</h3>
-    <p class="note">Starts at 50, an average county. Each priority pushes it up or down by how far its score is from 50, times its weight.</p>
+    <p class="note">Starts at 50, an average county. Each preference pushes it up or down by how far its score is from 50, times its weight.</p>
     ${ex.map(row).join("")}
     <div class="why-row total"><span class="wl">Match score</span><span></span><span class="wv">${r.total.toFixed(1)}</span></div></div>`;
 }
@@ -1384,7 +1504,7 @@ function reqStatusHtml(geoid) {
     const detail = r.fails.includes(q.key) ? `<div class="muted small">${esc(missText(q.part, counties[geoid]))}</div>` : "";
     return `<div class="req-row"><span>${esc(HS.describeRequire(q.part))}${detail}</span>${status}</div>`;
   }).join("");
-  return `<div class="insp-sec"><h3>Must-haves</h3>${rows}</div>`;
+  return `<div class="insp-sec"><h3>Your filters</h3>${rows}</div>`;
 }
 
 // ---------- "Describe what you want" search ----------
@@ -1410,12 +1530,13 @@ function renderUnderstood() {
   const el = $("#understood");
   if (!lastQuery) { el.innerHTML = ""; return; }
   const chips = lastQuery.chips || [];
-  const chipText = (t) => t.replace(/^must-have: /, "").replace(/: nice to have (\d+)/, (m, n) => ` · weight ${n}`);
+  const chipText = (t) => t.replace(/^must-have: /, "Filter: ").replace(/, must-have: /, " + filter: ")
+    .replace(/^Filter: Must be: /, "Filter: ").replace(/: nice to have (\d+)/, (m, n) => ` · preference ${n}/10`);
   el.innerHTML = `<div class="understood">
     <div class="u-head">${ICON.spark}<span>${chips.length ? "Here's what I understood" : "I couldn't match anything"}</span>
       <button class="btn ghost sm" id="u-clear">Clear</button></div>
-    ${chips.length ? `<div class="chips">${chips.map((c, i) => `<span class="chip ${/^must-have/.test(c.text) || /must-have/.test(c.text) ? "must" : ""}">
-        <span class="cphrase">"${esc(c.phrase)}"</span> → ${esc(chipText(c.text))}
+    ${chips.length ? `<div class="chips">${chips.map((c, i) => `<span class="chip ${/must-have/.test(c.text) ? "must" : ""}" title="From &quot;${esc(c.phrase)}&quot;">
+        ${esc(chipText(c.text))}
         <button type="button" class="cx" data-i="${i}" aria-label="Undo this">${ICON.x}</button></span>`).join("")}</div>`
       : `<div class="miss">Try words like sunny, good soil, cheap, low property tax, rural, near a city, on a lake, low crime, East Coast, Tennessee, under $250k, within 45 minutes.</div>`}
     ${lastQuery.unmatched.length ? `<div class="miss">Didn't catch: ${lastQuery.unmatched.map((u) => `"${esc(u)}"`).join(", ")}</div>` : ""}
@@ -1544,7 +1665,7 @@ function tooltipText(id) {
     const part = crit.parts.find((p) => p.metric === view.part);
     return `${esc(part.label)}: ${esc(fmtValue(part, counties[id].raw[view.part]))}`;
   }
-  if (!r.passes) return `Removed by ${r.fails.length > 1 ? `${r.fails.length} must-haves` : "a must-have"}`;
+  if (!r.passes) return `Filtered out by ${r.fails.length > 1 ? `${r.fails.length} filters` : "a filter"}`;
   return r.total === null ? "Not enough data"
     : `Score ${Math.round(r.total)} · #${fmtInt(ranks[id])} of ${fmtInt(ranked.length)}`;
 }
