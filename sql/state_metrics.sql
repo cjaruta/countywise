@@ -52,7 +52,8 @@ w AS (   -- weighted average helper columns
         sum(precip_in * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE precip_in IS NOT NULL) AS precip_in,
         min(precip_in) AS precip_min, max(precip_in) AS precip_max,
         sum(ghi_annual * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE ghi_annual IS NOT NULL) AS ghi_annual,
-        sum(farmland_value_acre * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE farmland_value_acre IS NOT NULL) AS farmland_value_acre,
+        -- current values (2022 x state growth); column name kept for the web app
+        sum(farmland_value_now * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE farmland_value_now IS NOT NULL) AS farmland_value_acre,
         -- shares of the whole state, so weight by county area (the shares are of county area)
         sum(pct_public_land * area_sqmi) / sum(area_sqmi) FILTER (WHERE pct_public_land IS NOT NULL)   AS pct_public_land,
         sum(pct_federal_land * area_sqmi) / sum(area_sqmi) FILTER (WHERE pct_federal_land IS NOT NULL) AS pct_federal_land

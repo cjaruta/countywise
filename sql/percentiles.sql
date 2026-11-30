@@ -38,6 +38,7 @@ WITH long AS (
         ('pct_bb_100_20', pct_bb_100_20),
         ('pct_fiber', pct_fiber),
         ('pm25_sat', pm25_sat),
+        ('farmland_value_now', farmland_value_now),
         ('unemployment_bls', unemployment_bls),
         ('pct_public_land', pct_public_land),
         ('pct_public_open', pct_public_open),

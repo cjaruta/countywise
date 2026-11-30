@@ -32,7 +32,7 @@ p AS (
            max(lh.pct)       FILTER (WHERE lh.metric = 'rucc_2023')           AS rucc,      -- higher = more rural
            100 - max(lh.pct) FILTER (WHERE lh.metric = 'pop_change_pct')      AS pop_change,
            100 - max(lh.pct) FILTER (WHERE lh.metric = 'home_value')          AS home,
-           100 - max(lh.pct) FILTER (WHERE lh.metric = 'farmland_value_acre') AS farmland,
+           100 - max(lh.pct) FILTER (WHERE lh.metric = 'farmland_value_now')  AS farmland,
            100 - max(lh.pct) FILTER (WHERE lh.metric = 'loss_rate_pct')       AS loss,
            max(lh.pct)       FILTER (WHERE lh.metric = 'small_farms_per_1k')  AS farms,
            max(lh.pct)       FILTER (WHERE lh.metric = 'pct_broadband')       AS broadband,

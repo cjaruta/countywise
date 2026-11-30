@@ -120,7 +120,8 @@ RANGES = {
     "primary_care_per_100k": (0, 1500, 0.07),
     "pct_broadband": (20, 100, 0.01),
     "pm25": (0, 50, 0.03),
-    "pm25_sat": (1, 40, 0.01),   # satellite 2022-2024 mean
+    "pm25_sat": (1, 40, 0.01),
+    "farmland_value_now": (100, 6_000_000, 0.05),   # same coverage as farmland_value_acre   # satellite 2022-2024 mean
     "water_violation": (0, 1, 0.03),
     "pct_pop_water_violation": (0, 100, 0.01),
     "pct_bb_100_20": (0, 100, 0.01),   # FCC; 0 = no wired or fixed wireless 100/20 anywhere
@@ -395,6 +396,14 @@ def check_pm25(conn) -> None:
        f"PM2.5: satellite 2022-2024 for {n_all} counties, rank r={rho:.2f} with CHR, median ratio {ratio:.2f}")
 
 
+def check_farmland_trend(conn) -> None:
+    """Farmland brought forward: every county's growth since 2022 is a plausible state rate."""
+    n, lo, hi = conn.execute(text("""SELECT count(farmland_value_now), min(farmland_value_now / farmland_value_acre),
+        max(farmland_value_now / farmland_value_acre) FROM county_metrics WHERE farmland_value_acre > 0""")).one()
+    ok(n >= 3000 and 0.9 <= lo and hi <= 1.6,
+       f"farmland trend: {n} counties brought forward from 2022, growth x{lo:.2f} to x{hi:.2f}")
+
+
 def check_drinking_water(conn) -> None:
     """EPA water agrees in direction with the CHR yes/no flag built from the same SDWIS data."""
     flagged, clean = conn.execute(text("""SELECT
@@ -494,6 +503,7 @@ def main() -> int:
             check_drinking_water(conn)
             check_broadband(conn)
             check_pm25(conn)
+            check_farmland_trend(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()

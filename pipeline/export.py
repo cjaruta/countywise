@@ -57,6 +57,7 @@ RAW = {
     "drive_min_hospital": 0,
     "pct_bb_100_20": 1, "pct_fiber": 0,
     "pm25_sat": 1,
+    "farmland_value_now": 0,
     "pct_lcc_1_3": 1, "pct_prime": 1, "pct_gentle_slope": 1, "relief_m": 1,
     "density_per_sqmi": 1, "rucc_2023": 0, "miles_to_town": 2, "pop_change_pct": 2,
     "home_value": 0, "farmland_value_acre": 0, "loss_rate_pct": 4, "small_farms_per_1k": 2,
