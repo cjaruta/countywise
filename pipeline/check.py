@@ -91,7 +91,7 @@ RANGES = {
     "july_high_f": (55, 115, 0), "jan_low_f": (-15, 65, 0), "july_dewpoint_f": (25, 80, 0),
     "pct_public_land": (0, 100, 0), "pct_public_open": (0, 100, 0), "pct_federal_land": (0, 100, 0),
     "fmr_2br": (500, 5000, 0.002),   # HUD 2-bedroom FMR, $/month
-    "home_value_now": (30000, 2500000, 0.002),   # Zillow ZHVI or ACS x FHFA growth
+    "home_value_now": (30000, 5000000, 0.002),   # Zillow ZHVI (Nantucket ~$3.3M; ACS caps values) or ACS x FHFA
     "unemployment_bls": (0, 35, 1.0),   # may be empty until BLS_API_KEY is set (see check_bls)
     "unemployment_pct": (0, 35, 0.002), "median_rent": (200, 3500, 0.01),   # a few tiny counties report ~$260          # Death Valley ~2 in at a point; Olympics ~140 in county mean
     "ghi_annual": (3, 6.5, 0),         # kWh/m2/day

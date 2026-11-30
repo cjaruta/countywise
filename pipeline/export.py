@@ -74,7 +74,8 @@ SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_s
 
 
 # Where each county's current home value comes from.
-HOME_VALUE_SRC = {1: "Zillow ZHVI", 2: "ACS x FHFA county price growth", 3: "ACS x FHFA state price growth"}
+HOME_VALUE_SRC = {1: "Zillow ZHVI", 2: "ACS x FHFA county price growth", 3: "ACS x FHFA state price growth",
+                  4: "ACS x Zillow price growth (old Connecticut county)"}
 
 
 def city_label(name):
