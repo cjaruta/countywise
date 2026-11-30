@@ -17,6 +17,12 @@ Crime is reported by agencies, not counties, so we rebuild county totals:
   * Connecticut's 2022 planning regions don't match the old FBI counties, so
     CT agencies are placed by their own location instead.
 
+Years: 2022-2025 are pooled. A county's rate is all offenses in those years
+divided by all covered population-years, so a small county where one bad year
+doubles the rate is steadier, and a county whose police skipped one year still
+gets a rate from the others. 2021 is left out: the FBI's switch to NIBRS left
+many agencies unreported that year.
+
 Counted offenses (card 1, "actual offenses"):
   violent  = murder + rape (total) + robbery (total) + aggravated assault
              (gun + knife + other weapon + hands/feet; simple assault excluded)
@@ -40,9 +46,14 @@ from pipeline.states import CONUS_STATES
 
 log = logging.getLogger(__name__)
 
-YEAR = 2025
+YEARS = (2022, 2023, 2024, 2025)
 DIR = RAW_DIR / "fbi"
-ZIP_PATH = DIR / f"reta-{YEAR}.zip"
+
+
+def zip_path(year: int):
+    return DIR / f"reta-{year}.zip"
+
+
 AGENCY_DIR = DIR / "agencies"
 SIGNED_URL = "https://cde.ucr.cjis.gov/LATEST/s3/signedurl"   # what the CDE download button calls
 API = "https://api.usa.gov/crime/fbi/cde"
@@ -59,13 +70,14 @@ FBI_STATE = {"NB": "NE"}           # the FBI's own abbreviation for Nebraska
 
 
 def download() -> None:
-    """Fetch the national Return A zip (6 MB) through a signed link, skipped if cached."""
-    if ZIP_PATH.exists():
-        return
-    key = f"master_files/reta/reta-{YEAR}.zip"
-    resp = requests.get(SIGNED_URL, params={"key": key}, timeout=60)
-    resp.raise_for_status()
-    fetch(resp.json()[key], ZIP_PATH)
+    """Fetch each year's national Return A zip (about 6 MB) through a signed link, skipped if cached."""
+    for year in YEARS:
+        if zip_path(year).exists():
+            continue
+        key = f"master_files/reta/reta-{year}.zip"
+        resp = requests.get(SIGNED_URL, params={"key": key}, timeout=60)
+        resp.raise_for_status()
+        fetch(resp.json()[key], zip_path(year))
 
 
 def num(field: str) -> int:
@@ -78,10 +90,10 @@ def num(field: str) -> int:
     return int(s) if s.isdigit() else 0
 
 
-def parse_reta() -> tuple[pd.DataFrame, pd.DataFrame]:
+def parse_reta(year: int) -> tuple[pd.DataFrame, pd.DataFrame]:
     """One row per CONUS agency (offense totals), plus its population per FBI county code."""
     agencies, pops = [], []
-    with zipfile.ZipFile(ZIP_PATH) as z, z.open(f"reta-{YEAR}.txt") as f:
+    with zipfile.ZipFile(zip_path(year)) as z, z.open(f"reta-{year}.txt") as f:
         for raw in f:
             line = raw.decode("latin-1")
             ori = line[3:10]
@@ -100,7 +112,7 @@ def parse_reta() -> tuple[pd.DataFrame, pd.DataFrame]:
                 violent += sum(field(i) for i in VIOLENT)
                 prop += sum(field(i) for i in PROPERTY)
             agencies.append({
-                "ori": ori, "state": state, "code": home, "name": line[120:144].strip(),
+                "year": year, "ori": ori, "state": state, "code": home, "name": line[120:144].strip(),
                 "group_code": line[10:12].strip(),
                 "covered_by": line[23:30].strip() or None,
                 # 0 for state police and U.S. Park Police: no population of their own.
@@ -110,7 +122,7 @@ def parse_reta() -> tuple[pd.DataFrame, pd.DataFrame]:
             for p0 in POP_FIELDS:
                 pop, code = num(line[p0:p0 + 9]), line[p0 + 9:p0 + 12]
                 if pop > 0:
-                    pops.append({"ori": ori, "code": code if code.isdigit() else home, "pop": pop})
+                    pops.append({"year": year, "ori": ori, "code": code if code.isdigit() else home, "pop": pop})
     return pd.DataFrame(agencies), pd.DataFrame(pops)
 
 
@@ -149,9 +161,12 @@ def agency_points(states: list[str]) -> pd.DataFrame:
 
 def load(engine: Engine) -> None:
     """Parse Return A, fetch agency locations, then aggregate to counties in SQL."""
-    agencies, pops = parse_reta()
-    log.info("Return A %d: %d CONUS agencies, %d reported 12 months, %d population rows",
-             YEAR, len(agencies), (agencies.months == 12).sum(), len(pops))
+    parts = [parse_reta(y) for y in YEARS]
+    agencies = pd.concat([a for a, _ in parts], ignore_index=True)
+    pops = pd.concat([p for _, p in parts], ignore_index=True)
+    for y in YEARS:
+        a = agencies[agencies.year == y]
+        log.info("Return A %d: %d CONUS agencies, %d reported 12 months", y, len(a), (a.months == 12).sum())
     points = agency_points(sorted(CONUS_STATES))
     with engine.begin() as conn:
         for name in ("fbi_reta", "fbi_reta_pop", "fbi_agency_points"):

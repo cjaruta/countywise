@@ -37,6 +37,8 @@ CREATE TABLE IF NOT EXISTS raw_values (
 -- Columns added milestone by milestone. ADD COLUMN IF NOT EXISTS keeps this
 -- file safe to re-run on an existing database.
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision;   -- #3, PRISM
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS unemployment_bls double precision;   -- BLS LAUS 2025 annual average
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS fmr_2br double precision;   -- HUD FY2026 2-bedroom Fair Market Rent
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_land double precision;   -- PAD-US 4.1 (% of county)
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_open double precision;   -- PAD-US 4.1 (% of county)
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_federal_land double precision;   -- PAD-US 4.1 (% of county)

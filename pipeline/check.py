@@ -90,6 +90,8 @@ RANGES = {
     # county means, so milder than point records. July high: Pacific coast ~60 F to desert ~110 F.
     "july_high_f": (55, 115, 0), "jan_low_f": (-15, 65, 0), "july_dewpoint_f": (25, 80, 0),
     "pct_public_land": (0, 100, 0), "pct_public_open": (0, 100, 0), "pct_federal_land": (0, 100, 0),
+    "fmr_2br": (500, 5000, 0.002),   # HUD 2-bedroom FMR, $/month
+    "unemployment_bls": (0, 35, 1.0),   # may be empty until BLS_API_KEY is set (see check_bls)
     "unemployment_pct": (0, 35, 0.002), "median_rent": (200, 3500, 0.01),   # a few tiny counties report ~$260          # Death Valley ~2 in at a point; Olympics ~140 in county mean
     "ghi_annual": (3, 6.5, 0),         # kWh/m2/day
     "ghi_winter": (0.8, 4.5, 0),
@@ -294,6 +296,16 @@ def check_public_land(conn) -> None:
     ok(25 < smoky < 40, f"spot: Sevier TN federal land {smoky:.1f}% (Great Smoky Mountains NP)")
 
 
+def check_bls(conn) -> None:
+    """BLS county unemployment: loaded for nearly every county, and close to ACS where both exist."""
+    n, r = conn.execute(text("SELECT count(unemployment_bls), corr(unemployment_bls, unemployment_pct) FROM county_metrics")).one()
+    if n == 0:
+        print("[skip] BLS unemployment not loaded yet (add BLS_API_KEY to .env, then: make pipeline STATES=ALL ONLY=\"bls metrics export\")")
+        return
+    ok(n >= 3050, f"BLS unemployment for {n} counties")
+    ok(r is not None and r > 0.5, f"BLS 2025 vs ACS 2020-2024 unemployment agree (correlation {r:.2f} > 0.5)")
+
+
 def check_export(conn) -> None:
     """The web files exist and match the database."""
     for path in (SHAPES_PATH, OUT_PATH, METRICS_PATH):
@@ -378,6 +390,7 @@ def main() -> int:
             check_water(conn)
             check_comfort(conn)
             check_public_land(conn)
+            check_bls(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()

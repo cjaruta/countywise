@@ -42,10 +42,12 @@ make serve                   # http://localhost:8000
 | 12 Income tax | Static table in `sql/income_tax.sql` | 2026 | state | n/a |
 | Internet, healthcare, air, water | [County Health Rankings & Roadmaps](https://www.countyhealthrankings.org/) 2025, University of Wisconsin Population Health Institute | 2025 release | county | Free with attribution |
 | Public land (federal, state, local; open access) | [USGS PAD-US 4.1](https://doi.org/10.5066/P96WBCHS) Fee layer, via the [source.coop GeoParquet mirror](https://source.coop/cboettig/padus) (USGS's ScienceBase blocks scripted downloads); checked against CRS R42346 state federal shares | 2023-2025 | parcels, gridded at 150 m | Public domain |
+| Rent, current (2-bedroom Fair Market Rent) | [HUD Fair Market Rents FY2026](https://www.huduser.gov/portal/datasets/fmr.html), read from HUD eGIS's [Fair Market Rents layer](https://hudgis-hud.opendata.arcgis.com/) (HUD's download page blocks scripts) | FY2026 (from Oct 2025) | metro area / nonmetro county | Public domain |
+| Unemployment, current | [BLS Local Area Unemployment Statistics](https://www.bls.gov/lau/) via the Public Data API v2 (free key) | 2025 annual average | county | Public domain |
 | Rent (B25064), unemployment (B23025) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
 | Property tax, demographics, race/ethnicity (view only) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
 | Drought | [U.S. Drought Monitor](https://droughtmonitor.unl.edu/), National Drought Mitigation Center / USDA / NOAA | 2001-2025 weekly | county | Public domain (credit NDMC) |
-| Crime | [FBI Crime Data Explorer](https://cde.ucr.cjis.gov/) Return A master file (`master_files/reta/reta-2025.zip`); agency locations from the CDE API (free api.data.gov key) | 2025 | police agency, summed to county | Public domain (U.S. government work) |
+| Crime | [FBI Crime Data Explorer](https://cde.ucr.cjis.gov/) Return A master files (`master_files/reta/reta-2022.zip` to `reta-2025.zip`, pooled over each county's well-reported years); agency locations from the CDE API (free api.data.gov key) | 2022-2025 | police agency, summed to county | Public domain (U.S. government work) |
 | Water (coast, Great Lakes) | [Census TIGER/Line coastline](https://www2.census.gov/geo/tiger/TIGER2025/COASTLINE/) | 2025 | lines | Public domain |
 | Water (lakes, rivers) | [Natural Earth](https://www.naturalearthdata.com/) 1:10m lakes, North America lakes, rivers | v5 | 1:10,000,000 | Public domain |
 | Water share | Census county ALAND / AWATER | 2025 | county | Public domain |

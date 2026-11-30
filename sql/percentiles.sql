@@ -31,6 +31,8 @@ WITH long AS (
         ('small_farms_per_1k',  small_farms_per_1k),
         -- Band metrics too, so users may switch them to "more/less is better".
         ('precip_in',           precip_in),
+        ('fmr_2br', fmr_2br),
+        ('unemployment_bls', unemployment_bls),
         ('pct_public_land', pct_public_land),
         ('pct_public_open', pct_public_open),
         ('pct_federal_land', pct_federal_land),
