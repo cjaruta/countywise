@@ -306,9 +306,13 @@ HS.DEFAULT_CRITERIA = [
         reqDefault: { max: 0.15 } },
     ] },
   { id: "air", label: "Clean air", theme: "environment", weight: 3,
-    help: "Average fine particulate pollution, PM2.5 (County Health Rankings 2025).",
-    parts: [{ metric: "pm25", label: "PM2.5", unit: "µg/m³", digits: 1, mode: "lower", mix: 1, ramp: "haze",
-      reqDefault: { max: 9 } }] },
+    help: "Average fine particulate pollution (PM2.5), two estimates: a satellite-based 2022-2024 average over the county (WashU SatPM2.5 V6.GL.03: satellite aerosol data plus a chemistry model, calibrated to ground monitors; counts double) and County Health Rankings 2025 (CDC/EPA model fused with monitors, 2020 data, which includes that year's West Coast wildfire smoke). EPA's annual health standard is 9 µg/m³.",
+    parts: [
+      { metric: "pm25_sat", label: "PM2.5, satellite 2022-2024", unit: "µg/m³", digits: 1, mode: "lower", mix: 2, ramp: "haze",
+        reqDefault: { max: 9 } },
+      { metric: "pm25", label: "PM2.5 (County Health Rankings, 2020)", unit: "µg/m³", digits: 1, mode: "lower", mix: 1, ramp: "haze",
+        reqDefault: { max: 9 } },
+    ] },
   { id: "water", label: "Safe drinking water", theme: "environment", weight: 3,
     help: "Share of people on public water whose community water system had a health-based violation (a contaminant over its limit, or a required treatment step missed) at any time in 2023-2025 (EPA SDWIS). People on private wells are not covered. The County Health Rankings yes/no flag (any violation in the county) is kept as a second measure (mix 0).",
     parts: [

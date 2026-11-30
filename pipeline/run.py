@@ -6,7 +6,7 @@ import time
 
 from pipeline import export, metrics
 from pipeline.db import get_engine
-from pipeline.sources import acs, bls, census, chr, drivetime, drought, epa, ers, fcc, fema, fbi, gridmet, homevalue, hospitals, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
+from pipeline.sources import acag, acs, bls, census, chr, drivetime, drought, epa, ers, fcc, fema, fbi, gridmet, homevalue, hospitals, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
 from pipeline.sql import run_sql_file
 from pipeline.states import CONUS_STATES, parse_states
 
@@ -46,6 +46,7 @@ def main() -> None:
         ("bls", lambda: bls.load(engine)),   # BLS county unemployment 2025 (API; BLS_API_KEY in .env)
         ("hazards", lambda: fema.load(engine)),
         ("health", lambda: chr.load(engine)),
+        ("airsat", lambda: acag.load(engine, states)),   # satellite PM2.5 2022-2024 (hand-downloaded)
         ("broadband", lambda: fcc.load(engine)),   # FCC broadband availability (hand-downloaded zip)
         ("crime", lambda: fbi.load(engine)),
         ("drinkingwater", lambda: epa.load(engine)),   # EPA SDWIS, people on systems with health violations

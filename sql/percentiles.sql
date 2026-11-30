@@ -37,6 +37,7 @@ WITH long AS (
         ('drive_min_hospital', drive_min_hospital),
         ('pct_bb_100_20', pct_bb_100_20),
         ('pct_fiber', pct_fiber),
+        ('pm25_sat', pm25_sat),
         ('unemployment_bls', unemployment_bls),
         ('pct_public_land', pct_public_land),
         ('pct_public_open', pct_public_open),

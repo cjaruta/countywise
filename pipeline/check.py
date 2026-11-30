@@ -120,6 +120,7 @@ RANGES = {
     "primary_care_per_100k": (0, 1500, 0.07),
     "pct_broadband": (20, 100, 0.01),
     "pm25": (0, 50, 0.03),
+    "pm25_sat": (1, 40, 0.01),   # satellite 2022-2024 mean
     "water_violation": (0, 1, 0.03),
     "pct_pop_water_violation": (0, 100, 0.01),
     "pct_bb_100_20": (0, 100, 0.01),   # FCC; 0 = no wired or fixed wireless 100/20 anywhere
@@ -378,6 +379,22 @@ def check_broadband(conn) -> None:
        f"Arlington VA {arl:.0f}%, Esmeralda NV {esm:.1f}%")
 
 
+def check_pm25(conn) -> None:
+    """Satellite PM2.5 agrees with CHR's estimate in rank and level.
+
+    Plain correlation is low (about 0.3) because CHR's 2025 release uses 2020 data, the year of
+    the West Coast megafires (Mono CA 39, Clackamas OR 30 vs about 5 from the 3-year satellite
+    mean), so ranks are compared instead.
+    """
+    n, rho, ratio = conn.execute(text("""SELECT count(pm25_sat), corr(p1, p2),
+        percentile_cont(0.5) WITHIN GROUP (ORDER BY pm25_sat / nullif(pm25, 0))
+        FROM (SELECT *, percent_rank() OVER (ORDER BY pm25) p1, percent_rank() OVER (ORDER BY pm25_sat) p2
+              FROM county_metrics WHERE pm25 IS NOT NULL) x""")).one()
+    n_all = conn.execute(text("SELECT count(pm25_sat) FROM county_metrics")).scalar()
+    ok(n_all >= 3100 and rho > 0.5 and 0.7 < ratio < 1.4,
+       f"PM2.5: satellite 2022-2024 for {n_all} counties, rank r={rho:.2f} with CHR, median ratio {ratio:.2f}")
+
+
 def check_drinking_water(conn) -> None:
     """EPA water agrees in direction with the CHR yes/no flag built from the same SDWIS data."""
     flagged, clean = conn.execute(text("""SELECT
@@ -476,6 +493,7 @@ def main() -> int:
             check_soil_sampling(conn)
             check_drinking_water(conn)
             check_broadband(conn)
+            check_pm25(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()
