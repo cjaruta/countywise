@@ -26,6 +26,7 @@ make serve                   # http://localhost:8000
 | 2 Growing season | [gridMET](https://www.climatologylab.org/gridmet.html) daily minimum temperature (Abatzoglou 2013) | 1991-2020 | ~4 km | CC0 |
 | 2 Growing season (validation) | [NOAA U.S. Climate Normals](https://www.ncei.noaa.gov/data/normals-annualseasonal/1991-2020/) | 1991-2020 | stations | Public domain |
 | 3 Rainfall | [PRISM](https://prism.oregonstate.edu) 30-year normals, PRISM Group, Oregon State University, accessed Nov 2026 | 1991-2020 | 800 m | Free with attribution |
+| Summer heat, mugginess, winter cold | [PRISM](https://prism.oregonstate.edu) monthly normals: July mean high (tmax), July mean dew point (tdmean), January mean low (tmin), accessed Nov 2026 | 1991-2020 | 800 m | Free with attribution |
 | 4 Soil | [USDA NRCS SSURGO via Soil Data Access](https://sdmdataaccess.sc.egov.usda.gov/) | current | county acreage | Public domain |
 | 5 Terrain | [USGS 3DEP](https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer) elevation | current | 60 m (resampled) | Public domain |
 | 6, 8, 11 Population | [Census Population Estimates](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/) | 2020-2025 | county | Public domain |
@@ -36,6 +37,7 @@ make serve                   # http://localhost:8000
 | 10 Hazards | [FEMA National Risk Index](https://www.fema.gov/about/openfema/data-sets/national-risk-index-data) v1.20 | Dec 2025 | county | Public domain |
 | 12 Income tax | Static table in `sql/income_tax.sql` | 2026 | state | n/a |
 | Internet, healthcare, air, water | [County Health Rankings & Roadmaps](https://www.countyhealthrankings.org/) 2025, University of Wisconsin Population Health Institute | 2025 release | county | Free with attribution |
+| Rent (B25064), unemployment (B23025) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
 | Property tax, demographics, race/ethnicity (view only) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
 | Drought | [U.S. Drought Monitor](https://droughtmonitor.unl.edu/), National Drought Mitigation Center / USDA / NOAA | 2001-2025 weekly | county | Public domain (credit NDMC) |
 | Crime | [FBI Crime Data Explorer](https://cde.ucr.cjis.gov/) Return A master file (`master_files/reta/reta-2025.zip`); agency locations from the CDE API (free api.data.gov key) | 2025 | police agency, summed to county | Public domain (U.S. government work) |

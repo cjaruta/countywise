@@ -100,8 +100,8 @@ function fmtValue(part, v) {
   if (part.mode === "bool" || typeof v === "boolean") return v ? "yes" : "no";
   if (typeof v === "string") return v;
   const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: part.digits ?? 2, minimumFractionDigits: 0 });
-  if (part.unit === "$") return "$" + n;
-  if (part.unit === "$/acre") return "$" + n + "/acre";
+  if ((part.unit || "").startsWith("$")) return "$" + n + part.unit.slice(1);   // $, $/acre, $/month
+  if (part.unit === "°F") return `${n}°F`;
   return part.unit ? `${n} ${part.unit}` : n;
 }
 const fmtPct = (x) => (x >= 0.995 ? "100%" : x < 0.005 && x > 0 ? "<1%" : `${Math.round(x * 100)}%`);

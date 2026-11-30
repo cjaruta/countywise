@@ -15,6 +15,8 @@ Metrics:
   pct_with_children   B11005  % of households with anyone under 18
   pct_white, pct_black, pct_hispanic, pct_asian, pct_native   B03002 race/ethnicity
       (shown and mapped, never scored)
+  unemployment_pct    B23025  unemployed / civilian labor force, %
+  median_rent         B25064  median gross rent, $ per month (rent plus utilities)
 """
 
 import pandas as pd
@@ -24,7 +26,7 @@ from pipeline import values as raw
 from pipeline.download import RAW_DIR, fetch
 
 URL = "https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/data/5YRData/acsdt5y2024-{t}.dat"
-TABLES = ["b25077", "b25103", "b01002", "b19013", "b15003", "b11005", "b03002"]
+TABLES = ["b25077", "b25103", "b01002", "b19013", "b15003", "b11005", "b03002", "b23025", "b25064"]
 
 
 def path(table: str):
@@ -59,6 +61,11 @@ def load(engine: Engine) -> None:
              edu[[f"B15003_E0{n}" for n in (22, 23, 24, 25)]].sum(axis=1) / edu["B15003_E001"] * 100)
     hh = read("b11005")    # E001 = households; E002 = households with one or more people under 18
     raw.save(engine, "pct_with_children", hh["B11005_E002"] / hh["B11005_E001"] * 100)
+
+    jobs = read("b23025")  # E003 civilian labor force; E005 unemployed
+    raw.save(engine, "unemployment_pct", jobs["B23025_E005"] / jobs["B23025_E003"].where(jobs["B23025_E003"] > 0) * 100)
+    rent = read("b25064")["B25064_E001"]
+    raw.save(engine, "median_rent", rent.where(rent > 0))
 
     race = read("b03002")  # E001 total; E003 White NH; E004 Black NH; E005 AIAN NH; E006 Asian NH; E012 Hispanic
     total = race["B03002_E001"]

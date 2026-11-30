@@ -86,7 +86,10 @@ def check_metrics(conn) -> None:
 # NULL shares reflect known gaps: SSURGO survey coverage, NASS suppression and
 # Virginia's independent cities (no Census of Agriculture data).
 RANGES = {
-    "precip_in": (3, 200, 0),          # Death Valley ~2 in at a point; Olympics ~140 in county mean
+    "precip_in": (3, 200, 0),
+    # county means, so milder than point records. July high: Pacific coast ~60 F to desert ~110 F.
+    "july_high_f": (55, 115, 0), "jan_low_f": (-15, 65, 0), "july_dewpoint_f": (25, 80, 0),
+    "unemployment_pct": (0, 35, 0.002), "median_rent": (200, 3500, 0.01),   # a few tiny counties report ~$260          # Death Valley ~2 in at a point; Olympics ~140 in county mean
     "ghi_annual": (3, 6.5, 0),         # kWh/m2/day
     "ghi_winter": (0.8, 4.5, 0),
     "frost_free_days": (30, 366, 0),
@@ -260,6 +263,20 @@ def check_water(conn) -> None:
     ok(not bad and inland is False, f"spot: coast/lake/river counties flagged, Sevier TN inland (misses: {bad})")
 
 
+def check_comfort(conn) -> None:
+    """Comfort, rent and jobs: well-known counties sit where everyone expects."""
+    def val(col, geoid):
+        return conn.execute(text(f"SELECT {col} FROM county_metrics WHERE geoid = :g"), {"g": geoid}).scalar()
+    phoenix, sf = val("july_high_f", "04013"), val("july_high_f", "06075")          # Maricopa AZ, San Francisco CA
+    ok(phoenix > 100 and sf < 72, f"spot: July high Phoenix {phoenix:.0f} F > 100, San Francisco {sf:.0f} F < 72")
+    duluth, miami = val("jan_low_f", "27137"), val("jan_low_f", "12086")             # St. Louis MN, Miami-Dade FL
+    ok(duluth < 5 and miami > 55, f"spot: January low Duluth {duluth:.0f} F < 5, Miami {miami:.0f} F > 55")
+    muggy, dry = val("july_dewpoint_f", "12086"), val("july_dewpoint_f", "04013")
+    ok(muggy > 70 and dry < 58, f"spot: July dew point Miami {muggy:.0f} F > 70, Phoenix {dry:.0f} F < 58")
+    rent = val("median_rent", "06075")
+    ok(rent and rent > 2000, f"spot: San Francisco median rent ${rent:,.0f} > $2,000")
+
+
 def check_export(conn) -> None:
     """The web files exist and match the database."""
     for path in (SHAPES_PATH, OUT_PATH, METRICS_PATH):
@@ -342,6 +359,7 @@ def main() -> int:
             check_solar_vs_power(conn)
             check_spec_spots(conn)
             check_water(conn)
+            check_comfort(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()

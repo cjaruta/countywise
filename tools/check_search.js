@@ -17,7 +17,8 @@ function run(text) {
   return {
     unmatched,
     weight: (id) => crit(id).weight,
-    req: (id, slot = 0) => (HS.isActive(crit(id).parts[slot]) ? crit(id).parts[slot].require : null),
+    req: (id, slot = 0) => (crit(id).parts[slot] && HS.isActive(crit(id).parts[slot]) ? crit(id).parts[slot].require : null),
+    mode: (id, slot = 0) => crit(id).parts[slot].mode,
     metric: (id) => crit(id).parts[0].metric,
     states: () => (HS.isActive(crit("location").parts[0]) ? crit("location").parts[0].require.states : []),
   };
@@ -67,9 +68,18 @@ const CASES = [
   ["close to an airport", (r) => r.weight("near_city") === 7 && r.unmatched.length === 0],   // airports are in cities
   // Not scored, so reported rather than guessed
   ["somewhere conservative", (r) => r.unmatched.join(" ").includes("conservative")],
-  ["four seasons", (r) => r.unmatched.join(" ").includes("seasons")],
-  ["dry climate", (r) => r.unmatched.join(" ").includes("dry")],          // rain is scored as an ideal range, not "drier is better"
-  ["mild summers", (r) => r.unmatched.join(" ").includes("summers")],     // no summer-heat measure yet
+  // Comfort measures
+  ["four seasons", (r) => r.weight("winter") === 7 && r.mode("winter") === "band" && r.weight("summer") === 7],
+  ["dry climate", (r) => r.weight("summer") === 7 && r.unmatched.length === 0],
+  ["mild summers", (r) => r.weight("summer") === 7],
+  ["January lows above 20 degrees", (r) => r.req("winter")?.min === 20],
+  ["summer highs under 90", (r) => r.weight("summer") === 7],
+  ["summers under 90 degrees, dew point below 65 degrees", (r) => r.req("summer")?.max === 90 && r.req("summer", 1)?.max === 65],
+  ["I love snow", (r) => r.weight("winter") === 7 && r.mode("winter") === "lower"],
+  ["no harsh winters", (r) => r.weight("winter") === 7 && r.mode("winter") === "higher" && r.weight("growing") !== 7],
+  ["rent under $1,200", (r) => r.req("rent")?.max === 1200 && !r.req("cost")],
+  ["unemployment under 5%", (r) => r.req("jobs")?.max === 5],
+  ["good jobs nearby", (r) => r.weight("jobs") === 8],
   ["minimal government", (r) => r.unmatched.join(" ").includes("government")],
   ["small town near Salt Lake City", (r) => r.weight("lake") === 0 && r.weight("remote") === 7 && r.unmatched.join(" ").includes("salt")],
   ["near Kansas City", (r) => r.states().length === 0],

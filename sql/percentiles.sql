@@ -31,6 +31,11 @@ WITH long AS (
         ('small_farms_per_1k',  small_farms_per_1k),
         -- Band metrics too, so users may switch them to "more/less is better".
         ('precip_in',           precip_in),
+        ('july_high_f', july_high_f),
+        ('jan_low_f', jan_low_f),
+        ('july_dewpoint_f', july_dewpoint_f),
+        ('unemployment_pct', unemployment_pct),
+        ('median_rent', median_rent),
         ('miles_to_town',       miles_to_town),
         ('relief_m',            relief_m),
         -- M4c

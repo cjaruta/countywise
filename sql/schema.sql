@@ -37,6 +37,11 @@ CREATE TABLE IF NOT EXISTS raw_values (
 -- Columns added milestone by milestone. ADD COLUMN IF NOT EXISTS keeps this
 -- file safe to re-run on an existing database.
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision;   -- #3, PRISM
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS july_high_f double precision;   -- PRISM July average high, F
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS jan_low_f double precision;   -- PRISM January average low, F
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS july_dewpoint_f double precision;   -- PRISM July average dew point, F
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS unemployment_pct double precision;   -- ACS B23025
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS median_rent double precision;   -- ACS B25064, $/month
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_annual double precision;  -- #1, NSRDB kWh/m2/day
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_winter double precision;  -- #1, Dec-Feb
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS frost_free_days double precision;  -- #2, gridMET

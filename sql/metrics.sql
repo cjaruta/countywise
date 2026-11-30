@@ -19,6 +19,11 @@ TRUNCATE county_metrics CASCADE;
 WITH r AS (
     SELECT geoid,
            max(value) FILTER (WHERE metric = 'precip_in')           AS precip_in,
+           max(value) FILTER (WHERE metric = 'july_high_f') AS july_high_f,
+           max(value) FILTER (WHERE metric = 'jan_low_f') AS jan_low_f,
+           max(value) FILTER (WHERE metric = 'july_dewpoint_f') AS july_dewpoint_f,
+           max(value) FILTER (WHERE metric = 'unemployment_pct') AS unemployment_pct,
+           max(value) FILTER (WHERE metric = 'median_rent') AS median_rent,
            max(value) FILTER (WHERE metric = 'ghi_annual')          AS ghi_annual,
            -- Winter = Dec-Feb, each month weighted by its length in days
            -- (February averages 28.25 days counting leap years).
@@ -61,6 +66,7 @@ WITH r AS (
 INSERT INTO county_metrics (
     geoid, area_sqmi, land_area_sqmi,
     precip_in, ghi_annual, ghi_winter, frost_free_days,
+    july_high_f, jan_low_f, july_dewpoint_f, unemployment_pct, median_rent,
     pct_lcc_1_3, pct_prime, pct_gentle_slope, relief_m,
     pop_2025, density_per_sqmi, rucc_2023, miles_to_town, nearest_town,
     pop_change_pct, home_value, farmland_value_acre, loss_rate_pct,
@@ -74,6 +80,7 @@ SELECT c.geoid,
        ST_Area(ST_Transform(c.geom, 5070)) / 2589988.11,
        c.aland_m2 / 2589988.11,
        r.precip_in, r.ghi_annual, r.ghi_winter, r.frost_free_days,
+       r.july_high_f, r.jan_low_f, r.july_dewpoint_f, r.unemployment_pct, r.median_rent,
        r.pct_lcc_1_3, r.pct_prime, r.pct_gentle_slope, r.relief_m,
        r.pop_2025,
        -- People per square mile of LAND (lakes don't hold houses)

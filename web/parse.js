@@ -48,17 +48,25 @@
     ["rural", /small[- ]town (feel|vibe|life|living|charm|atmosphere|values|america)/],
     ["remote", /not (too |very |so |that )?(remote|isolated|far out|cut off)|\bstores?\b|\bshops?\b|close to (a |the )?(small )?towns?|near (a |the )?(small )?towns?|\btowns?\b|errands|grocer(y|ies)|supermarkets?|hardware stores?|feed stores?|shopping|walmart|amenities|supplies|restaurants?|gas stations?|services nearby|post office/],
     ["far_city", /(far|away) from (the )?(urban sprawl|sprawl|traffic|suburbs|the rat race|rat race|hustle( and bustle)?|noise|crowds)|\bno traffic\b|(far|away) from (a |the |any |big |major |large |huge )*(city|cities|metros?|urban areas?|crowds|civilization|people)|not (near|close to|by) (a |the |any )?(big |major |large |huge )*(city|cities|metros?|metropolitan( areas?)?|urban areas?)|avoid(ing)? (big |the )?(city|cities|crowds)|no (big )?cit(y|ies)( nearby)?|not near (a |any )?(big )?cit(y|ies)|middle of nowhere|get away from it all/],
-    ["near_city", /\b(city|cities|metros?|metropolitan|urban|downtown|airports?|suburbs?|suburban|commut\w*|jobs?|employment|work in town|nightlife|culture|museums?|entertainment)\b/],
+    // Jobs: read before "near a city" so "jobs" means the job market, not just a city.
+    ["jobs", /job market|\bjobs?\b|employment|unemploy\w*|hiring|careers?|good economy|strong economy|\beconomy\b|work opportunit\w*|employers?/],
+    ["near_city", /\b(city|cities|metros?|metropolitan|urban|downtown|airports?|suburbs?|suburban|commut\w*|work in town|nightlife|culture|museums?|entertainment)\b/],
     ["solar", /\b(sun|suns|sunny|sunshine|sunlight|solar|panels?|photovoltaic|pv|bright|clear skies|lots of light)\b/],
-    ["growing", /(growing|hardiness|planting|usda|garden(ing)?) zones?( \d+[ab]?)?|\bzone \d+[ab]?\b|\bwarmer\b|growing season|frost[- ]free( days)?|frost|long season|year[- ]round (growing|gardening|warmth)|year[- ]round|\bsnow(y|fall)?\b|(no|not|without|avoid)( too)? (harsh|cold|long|brutal|bitter|snowy|severe|freezing) winters?|\bfreezing\b|vineyards?|\bvines?\b|grapes?|citrus|mild (winters?|climate|weather)|warm(er)? (climate|weather|winters?)|\bwarm\b|gardening|\bgardens?\b|grow(ing)? (my |our |your )?(own )?(food|vegetables|veggies|fruit)|vegetables|veggies|orchards?|fruit trees|year[- ]round growing|short winters?|not too cold|no (harsh|cold|long|brutal) winters?|tropical|subtropical|southern climate/],
+    // Climate comfort. Most specific first: "four seasons" and "I love snow" before plain winter words.
+    ["four_seasons", /(four|4) (distinct |real |true |full )?seasons|real winters?|actual winters?|some (snow|winter)|a little (snow|winter)|changing seasons|seasons change|fall colou?rs?|fall foliage|autumn leaves/],
+    ["cold_ok", /(love|like|enjoy|want|prefer)s? (the |a |real |lots of )?(snow|cold|winter|winters)\b|snowy winters? (are|is) (fine|ok|okay|great)|cold winters? (are|is) (fine|ok|okay|great)|winter sports|skiing|snowmobil\w*/],
+    ["winter", /(no|not|without|avoid|less|fewer)( too| very| so)? (harsh|cold|long|brutal|bitter|snowy|severe|freezing|icy|gray|grey)( and \w+)? winters?|not too cold|(mild|warm|short|easy|gentle) winters?|(cold|harsh|brutal|long|snowy|bitter|severe|icy) winters?|\bwinters?\b|\bsnow(y|fall)?\b|\bfreezing\b|\bcold\b|sub[- ]?zero|below zero|ice storms?|snow ?birds?|january( lows?| temps?| temperatures?)?|\blows\b/],
+    ["summer", /dew ?points?|\bmuggy\b|\bhumid(ity)?\b|\bsticky\b|swampy|dry (climate|air|heat|weather)|low humidity|(mild|cool|cooler|comfortable|pleasant|hot|scorching|sweltering|brutal|long) summers?|\bsummers?\b|(not too |not very |not so )?\bhot\b|heat ?waves?|extreme heat|\bheat\b|air condition\w*|comfortable (weather|temperatures|temps?|climate)|pleasant (weather|climate)|moderate (climate|temperatures|temps?|weather)|temperate( climate)?|july( highs?| temps?| temperatures?)?|\bhighs\b|\btemperatures?\b|\btemps?\b/],
+    ["growing", /(growing|hardiness|planting|usda|garden(ing)?) zones?( \d+[ab]?)?|\bzone \d+[ab]?\b|\bwarmer\b|growing season|frost[- ]free( days)?|frost|long season|year[- ]round (growing|gardening|warmth)|year[- ]round|vineyards?|\bvines?\b|grapes?|citrus|mild (climate|weather)|warm(er)? (climate|weather)|\bwarm\b|gardening|\bgardens?\b|grow(ing)? (my |our |your )?(own )?(food|vegetables|veggies|fruit)|vegetables|veggies|orchards?|fruit trees|year[- ]round growing|tropical|subtropical|southern climate/],
     ["drought", /droughts?|dry spells?|water shortages?|water security|reliable water|water scarcity|wildfire smoke/],
-    ["rain", /\b(rain|rains|rainfall|rainy|precipitation|moisture|green|lush|humid|humidity|wet|muggy|desert|deserts|arid)\b|irrigat\w*|not (too )?dry|well[- ]watered|water for (crops|gardens?|livestock)|enough water|plenty of water/],
+    ["rain", /\b(rain|rains|rainfall|rainy|precipitation|moisture|green|lush|wet|desert|deserts|arid)\b|irrigat\w*|not (too )?dry|well[- ]watered|water for (crops|gardens?|livestock)|enough water|plenty of water/],
     ["soil", /prime (farm)?land|(rich|black|dark|deep|healthy|loamy) (top)?soils?|\bsoils?\b|fertile|farmland|\bfields?\b|farming|\bfarms?\b|good land|\bcrops?\b|cropland|agricultur\w*|arable|tillable|pastures?|grazing|livestock|cattle|cows?|goats?|chickens?|horses?|ranch(ing|es)?|\bhay\b|topsoil|\bdirt\b|loam|productive land|grain|sheep|pigs?|hogs?|poultry|ducks?|bees|beekeeping|alpacas?|llamas?|homegrown|crop land|row crops/],
     ["terrain", /\bflat\b|level (land|ground)|terrain|\bhills?\b|hilly|rolling|slopes?|gentle|mountains?|mountainous|valleys?|steep|buildable|not steep|views?/],
     // Wanting growth is the other direction of the same criterion (more in-migration is better).
     ["boom", /up[- ]and[- ]coming|fast[- ]growing|growing (area|town|community|region|city|economy|place)|booming (area|town|economy|place)?/],
     ["migration", /(people|folks|everyone|newcomers|transplants|outsiders|city folks?)( are| aren'?t| not| keep)? (flooding|pouring|moving|flocking|rushing) (in|here)|population growth|growing population|in-?migration|out-?migration|\bmigration\b|overcrowd(ed|ing)|not (growing|booming|changing) (too )?fast|stable (population|community|town)|boom ?towns?|newcomers|transplants|gentrif\w*|not (getting )?(crowded|overrun|developed)|sprawl|over-?development|developers|slow(er)? growth|low growth|not growing|stays? the same|hasn'?t changed|influx/],
-    ["cost", /on an? (\w+ )?(salary|budget|income|pension|paycheck)|fixed income|can'?t afford|afford(able|ability)?|expensive|overpriced|pricey|price[ds]? out|\b(cheap|cheaper|cheapest|affordable|inexpensive|low[- ]cost( of living)?|cost of living|budget|bargain|deals?|reasonabl[ey]( priced)?|low prices?|underpriced|good value)( land| homes?| houses?| property| acreage)?\b|(median |average )?\b(home|house|housing|land|property|acreage)s? (prices?|values?|costs?)\b|real estate|mortgage|rent\b/],
+    ["rent", /\brent(s|al|als|ing|ers?)?\b|apartments?|leases?|landlords?/],
+    ["cost", /on an? (\w+ )?(salary|budget|income|pension|paycheck)|fixed income|can'?t afford|afford(able|ability)?|expensive|overpriced|pricey|price[ds]? out|\b(cheap|cheaper|cheapest|affordable|inexpensive|low[- ]cost( of living)?|cost of living|budget|bargain|deals?|reasonabl[ey]( priced)?|low prices?|underpriced|good value)( land| homes?| houses?| property| acreage)?\b|(median |average )?\b(home|house|housing|land|property|acreage)s? (prices?|values?|costs?)\b|real estate|mortgage/],
     ["healthcare", /doctors?|health ?care|hospitals?|\bva\b|veterans affairs|medical|clinics?|physicians?|nurses?|urgent care|emergency room|\ber\b|dentists?|pharmac(y|ies)|specialists?/],
     ["hazard", /\bsafe from\b|hazards?|disasters?|flooding|floods?|flood ?plains?|tornado alley|hurricanes?|tornado(es)?|wildfires?|\bfires?\b|earthquakes?|\bstorms?\b|severe weather|natural disasters?|climate risk|\bhail\b|blizzards?|landslides?|insurance/],
     ["crime", /crime|\bsafe\b(?! from)|safety|dangerous|violence|violent|theft|burglar\w*|break[- ]ins?|\bpolice\b|\bsecure\b|feel safe|drugs?/],
@@ -68,7 +76,7 @@
     ["age_old", /retir(ement|ees|ee|ed|ing|e)|older (people|crowd|community|folks|residents|population)|seniors?/],
     ["age_young", /young (people|crowd|community|professionals|population|residents|adults)|younger/],
     ["families", /famil(y|ies)|\bkids\b|children|schools?/],
-    ["rich", /wealthy|affluent|well[- ]off|prosperous|high[- ]income|good (jobs|economy)/],
+    ["rich", /wealthy|affluent|well[- ]off|prosperous|high[- ]income/],
     ["educated", /educated|education|college|degrees?|universit(y|ies)/],
     // Last: "water" on its own ("water on the land") after every more specific water phrase had its turn.
     ["water_area", /water (on|for) (the )?(land|property)|\bwater\b/],
@@ -77,7 +85,7 @@
   const FAR_CITY = LEX.find(([id]) => id === "far_city")[1];
 
   // People words set a demographic criterion with an explicit direction (they're off by default).
-  const PEOPLE = { boom: ["migration", "higher"], age_old: ["age", "higher"], age_young: ["age", "lower"], families: ["children", "higher"],
+  const PEOPLE = { cold_ok: ["winter", "lower"], boom: ["migration", "higher"], age_old: ["age", "higher"], age_young: ["age", "lower"], families: ["children", "higher"],
     rich: ["income", "higher"], educated: ["education", "higher"] };
 
   const REGION_WORDS = [
@@ -197,6 +205,7 @@
       add(m, "minutes", /^h/.test(m[2]) ? n * 60 : n, bound(clause.slice(0, m.index)) || "max");
     }
     for (const m of clause.matchAll(/\b(\d+(?:\.\d+)?)\s*("|in\b|inch(es)?)/g)) add(m, "inches", Number(m[1]), bound(clause.slice(0, m.index)) || "min");
+    for (const m of clause.matchAll(/(?:^|[^\w.])(-?\d+(?:\.\d+)?)\s*(degrees?|deg|f)\b/g)) add(m, "degrees", Number(m[1]), bound(clause.slice(0, m.index + 1)));
     for (const m of clause.matchAll(/\b(\d+)\s*(frost[- ]free |growing )?days\b/g)) add(m, "days", Number(m[1]), bound(clause.slice(0, m.index)) || "min");
     for (const m of clause.matchAll(/\b(\d+(?:\.\d+)?)\s*(%|percent)/g)) add(m, "percent", Number(m[1]), bound(clause.slice(0, m.index)) || "max");
     return out;
@@ -351,12 +360,18 @@
       for (const n of numbers) {
         const t = n.text;
         let target = null;
-        if (n.kind === "money") target = /acre|farmland|land/.test(original) ? ["cost", 1] : ["cost", 0];
+        if (n.kind === "money") target = ids.includes("rent") ? ["rent", 0] : /acre|farmland|land/.test(original) ? ["cost", 1] : ["cost", 0];
+        else if (n.kind === "degrees") {
+          // Winter numbers are lows (default: at least); summer numbers are highs or dew points (default: at most).
+          const winter = ids.includes("winter") || ids.includes("cold_ok") || /\b(winter|january|lows?|cold)\b/.test(original);
+          target = winter ? ["winter", 0] : /\bdew/.test(original) ? ["summer", 1] : ["summer", 0];
+          if (!n.side) n.side = winter ? "min" : "max";
+        }
         else if (n.kind === "minutes") target = ids.includes("remote") ? ["remote", 0] : ["near_city", 0];
         else if (n.kind === "inches") target = ["rain", 0];
         else if (n.kind === "days") target = ["growing", 0];
         else if (n.kind === "percent") {
-          target = ids.includes("internet") ? ["internet", 0] : ids.includes("drought") ? ["drought", 0]
+          target = ids.includes("internet") ? ["internet", 0] : ids.includes("drought") ? ["drought", 0] : ids.includes("jobs") ? ["jobs", 0]
             : ids.includes("property_tax") || ids.includes("taxes") ? ["property_tax", 0] : null;
         }
         if (!target) continue;
@@ -379,6 +394,8 @@
           actions.push({ kind: "weight", crit: "property_tax", weight: w, phrase }, { kind: "weight", crit: "tax", weight: Math.min(w, 9), phrase });
         } else if (f.id === "far_city") {
           actions.push({ kind: "weight", crit: "near_city", weight: 0, phrase }, { kind: "weight", crit: "rural", weight: Math.max(w, 7), phrase });
+        } else if (f.id === "four_seasons") {
+          actions.push({ kind: "weight", crit: "winter", weight: w, mode: "band", phrase }, { kind: "weight", crit: "summer", weight: Math.min(w, 7), phrase });
         } else if (f.id === "offgrid") {
           // Off-grid living leans on sun for power, soil and rain for food, and room to do it.
           const v = Math.min(w, 8);

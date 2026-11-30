@@ -46,6 +46,8 @@ HS.RAMPS = {
   health:   ["#f7fcf5", "#e5f5e0", "#c7e9c0", "#a1d99b", "#74c476", "#31a354", "#006d2c"],
   haze:     ["#f7f7f7", "#d9d9d9", "#bdbdbd", "#969696", "#737373", "#525252", "#252525"],
   dry:      ["#ffffe5", "#fff7bc", "#fee391", "#fec44f", "#fe9929", "#d95f0e", "#993404"],
+  temp:     ["#313695", "#4575b4", "#abd9e9", "#ffffbf", "#fdae61", "#f46d43", "#a50026"],   // cold blue to hot red
+  muggy:    ["#f7fcf0", "#e0f3db", "#ccebc5", "#a8ddb5", "#7bccc4", "#4eb3d3", "#08589e"],
   money:    ["#f7fcf0", "#e0f3db", "#ccebc5", "#a8ddb5", "#7bccc4", "#43a2ca", "#0868ac"],
 };
 
@@ -55,7 +57,7 @@ HS.THEMES = [
   { id: "climate", label: "Climate" },
   { id: "land", label: "Land" },
   { id: "water", label: "Water", note: "off by default: pick what you want" },
-  { id: "cost", label: "Cost and taxes" },
+  { id: "cost", label: "Cost, taxes and jobs" },
   { id: "rural", label: "Rural life" },
   { id: "access", label: "Access" },
   { id: "safety", label: "Safety" },
@@ -134,6 +136,21 @@ HS.DEFAULT_CRITERIA = [
     help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
     parts: [{ metric: "drought_pct", label: "Area in severe drought (avg 2001-2025)", unit: "%", digits: 1, mode: "lower", mix: 1, ramp: "dry",
       reqDefault: { max: 10 } }] },
+  // Everyday comfort: off by default; the general-home presets and the search turn them on.
+  { id: "summer", label: "Comfortable summers", theme: "climate", weight: 0,
+    help: "Average July high and July dew point, 1991-2020 (PRISM). Full marks for highs of 76-86°F. Dew point is how sticky the air feels: under 55°F is dry, 65°F is humid, over 70°F is muggy.",
+    parts: [
+      { metric: "july_high_f", ramp: "temp", label: "July average high", unit: "°F", digits: 0, mode: "band", mix: 2,
+        curve: [[60, 40], [70, 85], [76, 100], [86, 100], [92, 55], [100, 15], [108, 0]], reqDefault: { max: 90 } },
+      { metric: "july_dewpoint_f", ramp: "muggy", label: "July dew point (mugginess)", unit: "°F", digits: 0, mode: "lower", mix: 1,
+        reqDefault: { max: 65 } },
+    ] },
+  { id: "winter", label: "Mild winters", theme: "climate", weight: 0,
+    help: "Average January low, 1991-2020 (PRISM). Warmer is better by default. Pick ideal range under details for real but not brutal winters (full marks for lows of 12-28°F).",
+    parts: [
+      { metric: "jan_low_f", ramp: "temp", label: "January average low", unit: "°F", digits: 0, mode: "higher", mix: 1,
+        curve: [[-15, 0], [0, 40], [12, 100], [28, 100], [38, 50], [50, 20]], reqDefault: { min: 20 } },
+    ] },
   { id: "soil", label: "Soil", theme: "land", weight: 5,
     help: "Share of land suited to cultivation (capability class I-III) and rated prime farmland.",
     parts: [
@@ -191,6 +208,14 @@ HS.DEFAULT_CRITERIA = [
     parts: [
       { metric: "has_income_tax", label: "State income tax", unit: "", mode: "bool", good: false, mix: 1, categorical: true },
     ] },
+  { id: "rent", label: "Low rent", theme: "cost", weight: 0,
+    help: "Median gross rent: rent plus utilities, per month (ACS 2020-2024).",
+    parts: [{ metric: "median_rent", ramp: "price", label: "Median gross rent", unit: "$/month", digits: 0, mode: "lower", mix: 1,
+      reqDefault: { max: 1200 } }] },
+  { id: "jobs", label: "Low unemployment", theme: "cost", weight: 0,
+    help: "Share of the civilian labor force without a job and looking for one (ACS 2020-2024). A rough sign of the local job market.",
+    parts: [{ metric: "unemployment_pct", ramp: "danger", label: "Unemployment rate", unit: "%", digits: 1, mode: "lower", mix: 1,
+      reqDefault: { max: 6 } }] },
   { id: "rural", label: "Rural and private", theme: "rural", weight: 5,
     help: "Fewer people per square mile, and a more rural county type.",
     parts: [
@@ -646,9 +671,10 @@ HS.describeRequire = (part) => {
   }
   const { min, max } = part.require;
   // Dollar amounts read "$200,000" and "$5,000/acre"; other units go after the number.
-  const f = (x) => (part.unit === "$" ? `$${fmtNum(x)}` : part.unit === "$/acre" ? `$${fmtNum(x)}/acre`
+  const dollars = (part.unit || "").startsWith("$");
+  const f = (x) => (dollars ? `$${fmtNum(x)}${part.unit.slice(1)}` : part.unit === "°F" ? `${fmtNum(x)}°F`
     : `${fmtNum(x)}${part.unit ? ` ${part.unit}` : ""}`);
-  const bare = (x) => (part.unit === "$" || part.unit === "$/acre" ? `$${fmtNum(x)}` : fmtNum(x));
+  const bare = (x) => (dollars ? `$${fmtNum(x)}` : fmtNum(x));
   if (min !== null && max !== null) return `${part.label} ${bare(min)} to ${f(max)}`;
   if (min !== null) return `${part.label} at least ${f(min)}`;
   if (max !== null) return `${part.label} at most ${f(max)}`;
@@ -715,6 +741,30 @@ HS.PRESETS = [
       { crit: "tax", slot: 0, min: null, max: null },
       { crit: "cost", slot: 0, min: null, max: 200000 },
     ] },
+  // General homes: homestead criteria (soil, solar, rain, community...) are switched off.
+  { id: "family", label: "Family home",
+    blurb: "Safe, good for kids, near a city with jobs and doctors, affordable. Requires a 100k+ city within an hour.",
+    weights: { crime: 8, children: 8, education: 5, healthcare: 5, near_city: 5, jobs: 5, cost: 5, internet: 5, hazard: 5,
+      remote: 5, property_tax: 3, air: 3, water: 3, summer: 3, winter: 3, drought: 0,
+      solar: 0, growing: 0, rain: 0, soil: 0, terrain: 0, rural: 0, migration: 0, community: 0, tax: 3 },
+    modes: { children: "higher", education: "higher" },
+    requires: [{ crit: "near_city", slot: 0, metric: "drive_min_100k", min: null, max: 60 }] },
+  { id: "remote", label: "Remote worker",
+    blurb: "Fast internet, low cost, pleasant weather, a city in reach. Requires 80%+ broadband.",
+    weights: { internet: 8, cost: 8, summer: 5, winter: 5, healthcare: 5, crime: 5, property_tax: 5, near_city: 3, remote: 5,
+      rural: 3, hazard: 3, air: 3, tax: 3, drought: 0,
+      solar: 0, growing: 0, rain: 0, soil: 0, terrain: 0, migration: 0, community: 0 },
+    requires: [{ crit: "internet", slot: 0, min: 80, max: null }] },
+  { id: "retire", label: "Retirement",
+    blurb: "Mild winters, low taxes, good healthcare, safe and calm. Requires January lows above 25°F and 40+ doctors per 100k.",
+    weights: { winter: 8, healthcare: 8, crime: 8, property_tax: 8, tax: 5, summer: 5, cost: 5, hazard: 5, air: 5, remote: 5,
+      near_city: 3, age: 3, internet: 3, drought: 0, rural: 3, migration: 3,
+      solar: 0, growing: 0, rain: 0, soil: 0, terrain: 0, community: 0 },
+    modes: { age: "higher" },
+    requires: [
+      { crit: "winter", slot: 0, min: 25, max: null },
+      { crit: "healthcare", slot: 0, min: 40, max: null },
+    ] },
 ];
 
 /** Fresh settings for a preset (keeps the user's color, top-N and missing-data choices if given). */
@@ -725,6 +775,7 @@ HS.applyPreset = (id, keep = {}) => {
   if (!preset) return s;
   s.preset = id;
   for (const [cid, w] of Object.entries(preset.weights || {})) s.criteria.find((c) => c.id === cid).weight = w;
+  for (const [cid, mode] of Object.entries(preset.modes || {})) s.criteria.find((c) => c.id === cid).parts[0].mode = mode;
   for (const r of preset.requires || []) {
     const part = s.criteria.find((c) => c.id === r.crit).parts[r.slot];
     if (r.metric) part.metric = r.metric;

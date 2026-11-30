@@ -49,6 +49,7 @@ RAW = {
     # Band metrics (precip, relief, miles) keep extra digits so the browser's
     # curve scores match the SQL reference to within a few hundredths.
     "ghi_annual": 2, "ghi_winter": 2, "frost_free_days": 0, "precip_in": 2,
+    "july_high_f": 1, "jan_low_f": 1, "july_dewpoint_f": 1, "unemployment_pct": 1, "median_rent": 0,
     "pct_lcc_1_3": 1, "pct_prime": 1, "pct_gentle_slope": 1, "relief_m": 1,
     "density_per_sqmi": 1, "rucc_2023": 0, "miles_to_town": 2, "pop_change_pct": 2,
     "home_value": 0, "farmland_value_acre": 0, "loss_rate_pct": 4, "small_farms_per_1k": 2,
