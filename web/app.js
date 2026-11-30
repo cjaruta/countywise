@@ -35,6 +35,11 @@ const ABSOLUTE_BREAKS = [40, 55, 70, 85];   // fixed bands for the "Absolute" co
 const NEAR_MISS_SHOWN = 10;
 const TOP_N_LIST = 25;
 const HIST_BINS = 40;
+// Aerial photos: USGS National Map imagery (USDA NAIP, ~1 m, public domain, US only)..
+const SAT_TILES = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}";
+const SAT_AUTO_ZOOM = 10;   // "Auto": photos start about where one county fills the screen
+const SAT_ON_ZOOM = 8;      // "Satellite": from state/county scale, never the national view
+let labelBase = {};         // each basemap label layer's own [text color, halo color, halo width]
 
 let settings = loadSettings();
 let ui = loadUi();
@@ -128,20 +133,25 @@ function addCountyLayers() {
   layers.forEach((l, i) => { if (l.type !== "symbol") lastShape = i; });
   const firstLabel = layers[lastShape + 1]?.id;
   const p = pal();
-  // Quieter place names, so they don't compete with the county colors (most of all on the dark map).
   const dark = p === PALETTE.dark;
+  labelBase = {};
   for (const l of map.getStyle().layers) {
     if (l.type !== "symbol") continue;
-    map.setPaintProperty(l.id, "icon-opacity", 0.5);
-    map.setPaintProperty(l.id, "text-opacity", dark ? 0.7 : 0.85);
     if (dark) {   // light text with a dark halo reads on every fill color
       map.setPaintProperty(l.id, "text-color", "#dfe5ec");
       map.setPaintProperty(l.id, "text-halo-color", "rgba(8, 11, 15, 0.85)");
       map.setPaintProperty(l.id, "text-halo-width", 1.2);
     }
+    // Remember each label's own colors, so the satellite switch can swap them and swap back.
+    labelBase[l.id] = ["text-color", "text-halo-color", "text-halo-width"].map((k) => map.getPaintProperty(l.id, k));
   }
+  // Aerial photos sit above the basemap's roads and areas, under the county layers and labels.
+  // minzoom keeps the national view from ever requesting imagery (applyBasemap sets the real start).
+  map.addSource("satellite", { type: "raster", tiles: [SAT_TILES], tileSize: 256, maxzoom: 16,
+    attribution: "Imagery: USGS The National Map, USDA NAIP" });
+  map.addLayer({ id: "satellite", type: "raster", source: "satellite", minzoom: SAT_AUTO_ZOOM,
+    layout: { visibility: "none" } }, firstLabel);
   map.addLayer({ id: "county-fill", type: "fill", source: "counties", "source-layer": "counties",
-    // Nearly opaque on the dark map, so its black roads don't streak through the colors.
     paint: { "fill-color": p.nodata, "fill-opacity": dark ? 0.95 : 0.88 } }, firstLabel);
   map.addLayer({ id: "county-line", type: "line", source: "counties", "source-layer": "counties",
     paint: {
@@ -153,6 +163,48 @@ function addCountyLayers() {
         3, ["case", ["boolean", ["feature-state", "selected"], false], 2.6, ["boolean", ["feature-state", "hover"], false], 1.6, 0.2],
         7, ["case", ["boolean", ["feature-state", "selected"], false], 3, ["boolean", ["feature-state", "hover"], false], 2, 0.8]],
     } }, firstLabel);
+  applyBasemap();
+}
+
+/** Zoom where aerial imagery takes over, or null for "Map only". */
+function satStart() {
+  const mode = ui.basemap || "auto";
+  return mode === "map" ? null : mode === "satellite" ? SAT_ON_ZOOM : SAT_AUTO_ZOOM;
+}
+
+/**
+ * Make the map more detailed as you zoom in. County colors are nearly solid at country
+ * scale (the scores are the point there) and fade out zoomed in, so towns and roads show.
+ * With satellite on, the colors fade to nothing where the photos start, leaving outlines.
+ * Every paint value here is a zoom expression, so MapLibre blends smoothly while zooming.
+ */
+function applyBasemap() {
+  if (!map.getLayer("county-fill")) return;
+  const dark = pal() === PALETTE.dark, solid = dark ? 0.95 : 0.88, t = satStart();
+  const zoomed = (...stops) => ["interpolate", ["linear"], ["zoom"], ...stops];
+  map.setPaintProperty("county-fill", "fill-opacity", t === null
+    ? zoomed(6, solid, 9, 0.35, 11, 0.15)
+    : zoomed(6, solid, t - 1, 0.35, t, 0.2, t + 0.5, 0));
+  map.setLayoutProperty("satellite", "visibility", t === null ? "none" : "visible");
+  if (t !== null) {
+    map.setLayerZoomRange("satellite", t, 24);
+    map.setPaintProperty("satellite", "raster-opacity", zoomed(t, 0, t + 0.5, 1));
+  }
+  // Place names: quiet at country scale (they'd compete with the colors), full strength from zoom 8.
+  const DEFAULTS = ["#000000", "rgba(0, 0, 0, 0)", 0];
+  for (const [id, base] of Object.entries(labelBase)) {
+    if (!map.getLayer(id)) continue;
+    map.setPaintProperty(id, "icon-opacity", zoomed(6, 0.5, 8, 1));
+    map.setPaintProperty(id, "text-opacity", zoomed(6, dark ? 0.7 : 0.85, 8, 1));
+    // On the photos, white text with a dark halo. A label whose color is already a zoom
+    // expression can't be nested in another one, so it keeps its own color.
+    const onPhoto = ["#ffffff", "rgba(0, 0, 0, 0.85)", 1.5];
+    ["text-color", "text-halo-color", "text-halo-width"].forEach((k, i) => {
+      const own = base[i] ?? DEFAULTS[i];
+      if (Array.isArray(own) && t !== null) return;
+      map.setPaintProperty(id, k, t === null ? own : ["step", ["zoom"], own, t, onPhoto[i]]);
+    });
+  }
 }
 
 // Basemap style changes (light/dark) drop our layers: put them back and repaint.
@@ -997,8 +1049,19 @@ function renderTopList() {
 
 function zoomTo(g) {
   const pad = window.innerWidth > 820 ? { top: 80, bottom: 80, left: 80, right: 460 } : 40;
-  map.fitBounds(bboxes[g], { padding: pad, maxZoom: 6.8 });
+  // Close enough to read town names; small counties stop just short of the auto-satellite zoom.
+  map.fitBounds(bboxes[g], { padding: pad, maxZoom: 9.5 });
   select(g);
+}
+
+/** Fly into a county close enough for aerial photos (turning satellite on if it was off). */
+function satelliteView(g) {
+  if (satStart() === null) { ui.basemap = "auto"; saveUi(); $("#basemap").value = "auto"; applyBasemap(); }
+  const pad = window.innerWidth > 820 ? { top: 80, bottom: 80, left: 80, right: 460 } : 40;
+  const [[w, s], [e, n]] = bboxes[g];
+  const fit = map.cameraForBounds(bboxes[g], { padding: pad }).zoom;
+  // padding keeps the county's middle in the open part of the map, not under the inspector.
+  map.flyTo({ center: [(w + e) / 2, (s + n) / 2], zoom: Math.max(fit, satStart() + 0.75), padding: pad });
 }
 
 function select(geoid) {
@@ -1044,6 +1107,8 @@ function renderDetails(geoid) {
   el.innerHTML = `<div class="insp-head">
       <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
       <h2>${esc(cname)}</h2><div class="state">${esc(st)}</div>
+      <div class="insp-actions"><button class="btn sm zoom-btn">Zoom to county</button>
+        <button class="btn sm sat-btn">Satellite view</button></div>
       <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
     </div>
     ${whyHtml(r)}
@@ -1056,6 +1121,8 @@ function renderDetails(geoid) {
         .map((p) => `${esc(p.label)} ${esc(fmtValue(p, county.raw[p.metric]))}`).join(" · ")}</div></td></tr>`).join("")}
       </table></details></div>`;
   $(".close", el).addEventListener("click", () => select(null));
+  $(".zoom-btn", el).addEventListener("click", () => zoomTo(geoid));
+  $(".sat-btn", el).addEventListener("click", () => satelliteView(geoid));
   el.hidden = false;
 }
 
@@ -1174,6 +1241,8 @@ function syncModeControls() {
   $("#missing").value = settings.missing;
 }
 $("#missing").addEventListener("change", (e) => { settings.missing = e.target.value; schedule(); });
+$("#basemap").value = ui.basemap || "auto";
+$("#basemap").addEventListener("change", (e) => { ui.basemap = e.target.value; saveUi(); applyBasemap(); });
 $("#color-scale").addEventListener("change", (e) => { settings.colorScale = e.target.value; schedule(); });
 $("#top-n").addEventListener("change", (e) => {
   const n = Math.max(0, Math.floor(Number(e.target.value) || 0));

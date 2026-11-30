@@ -44,6 +44,7 @@ make serve                   # http://localhost:8000
 | Water share | Census county ALAND / AWATER | 2025 | county | Public domain |
 | Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
+| Satellite imagery (zoomed in) | [USGS The National Map imagery](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer) (USDA NAIP) | refreshed 2024 | ~1 m | Public domain |
 
 ## Limitations
 - County averages hide variation inside large or mountainous counties.

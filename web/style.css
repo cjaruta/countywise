@@ -430,6 +430,7 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
 .insp-head .close { position: absolute; top: 10px; right: 10px; }
 .insp-head h2 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -.015em; padding-right: 30px; }
 .insp-head .state { color: var(--text-3); font-size: 12px; }
+.insp-actions { display: flex; gap: 6px; margin-top: 8px; }
 .insp-score { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
 .ring { width: 64px; height: 64px; flex: none; }
 .ring .track { stroke: var(--surface-3); }

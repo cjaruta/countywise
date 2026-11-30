@@ -42,6 +42,12 @@
     </div>
     <div id="settings-pop" class="popover" hidden>
       <div class="pop-title">Map settings</div>
+      <label class="field"><span>Basemap</span>
+        <select id="basemap">
+          <option value="auto">Auto: satellite when zoomed in close</option>
+          <option value="map">Map only</option>
+          <option value="satellite">Satellite from county scale</option>
+        </select></label>
       <label class="field"><span>Color groups</span>
         <select id="color-scale">
           <option value="relative">Relative: 5 equal-size groups</option>

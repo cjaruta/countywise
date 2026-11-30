@@ -276,6 +276,16 @@ def check_export(conn) -> None:
            for c in metrics.values()), "every county has a name, bbox, and all 12 reference scores")
 
 
+def check_web_basemap() -> None:
+    """Satellite imagery stays off the national view: it must start at zoom 8 or closer."""
+    import re
+    app = Path("web/app.js").read_text()
+    html = Path("web/index.html").read_text()
+    zooms = [int(z) for z in re.findall(r"const SAT_(?:AUTO|ON)_ZOOM = (\d+)", app)]
+    ok("basemap.nationalmap.gov" in app and len(zooms) == 2 and min(zooms) >= 8 and 'id="basemap"' in html,
+       f"satellite layer uses USGS imagery, starts at zoom {min(zooms) if zooms else '?'}+, has a basemap switch")
+
+
 def main() -> int:
     """Run every check; exit non-zero if any failed."""
     try:
@@ -292,6 +302,7 @@ def main() -> int:
             check_spec_spots(conn)
             check_water(conn)
             check_export(conn)
+        check_web_basemap()
     except Exception as exc:  # report any failure plainly, then fail the make target
         print(f"[FAIL] {exc}")
         print("Is the database running and loaded? Try `make db-up` then `make pipeline`.")
