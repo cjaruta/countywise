@@ -113,31 +113,31 @@ HS.DEFAULT_CRITERIA = [
   { id: "location", label: "Location", theme: "location", weight: 0, filterOnly: true,
     help: "Limit the search to a region or to states you pick. A filter only: it never changes scores.",
     parts: [{ metric: "state", label: "State", unit: "", mode: "set", mix: 0, categorical: true }] },
-  { id: "solar", label: "Solar", theme: "climate", weight: 4,
+  { id: "solar", label: "Solar", theme: "climate", weight: 0,
     help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power.",
     parts: [
       { metric: "ghi_winter", ramp: "sun", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 2,
         reqDefault: { min: 2.4 } },
       { metric: "ghi_annual", ramp: "sun", label: "Annual sun", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 1 },
     ] },
-  { id: "growing", label: "Growing season", theme: "climate", weight: 5,
+  { id: "growing", label: "Growing season", theme: "climate", weight: 0,
     help: "Median days between the last spring and first fall freeze (32°F), 1991-2020.",
     parts: [
       { metric: "frost_free_days", ramp: "fertile", label: "Frost-free days", unit: "days", digits: 0, mode: "higher", mix: 1,
         reqDefault: { min: 150 } },
     ] },
-  { id: "rain", label: "Rainfall", theme: "climate", weight: 5,
+  { id: "rain", label: "Rainfall", theme: "climate", weight: 0,
     help: "Average annual precipitation. Too dry means irrigation; too wet means mud and disease.",
     parts: [
       { metric: "precip_in", ramp: "water", label: "Annual precipitation", unit: "in", digits: 1, mode: "band", mix: 1,
         curve: [[10, 0], [20, 20], [25, 60], [30, 100], [55, 100], [80, 50], [110, 0]], reqDefault: { min: 25, max: 60 } },
     ] },
-  { id: "drought", label: "Low drought", theme: "climate", weight: 4,
+  { id: "drought", label: "Low drought", theme: "climate", weight: 3,
     help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
     parts: [{ metric: "drought_pct", label: "Area in severe drought (avg 2001-2025)", unit: "%", digits: 1, mode: "lower", mix: 1, ramp: "dry",
       reqDefault: { max: 10 } }] },
   // Everyday comfort: off by default; the general-home presets and the search turn them on.
-  { id: "summer", label: "Comfortable summers", theme: "climate", weight: 0,
+  { id: "summer", label: "Comfortable summers", theme: "climate", weight: 4,
     help: "Average July high and July dew point, 1991-2020 (PRISM). Full marks for highs of 76-86°F. Dew point is how sticky the air feels: under 55°F is dry, 65°F is humid, over 70°F is muggy.",
     parts: [
       { metric: "july_high_f", ramp: "temp", label: "July average high", unit: "°F", digits: 0, mode: "band", mix: 2,
@@ -145,20 +145,20 @@ HS.DEFAULT_CRITERIA = [
       { metric: "july_dewpoint_f", ramp: "muggy", label: "July dew point (mugginess)", unit: "°F", digits: 0, mode: "lower", mix: 1,
         reqDefault: { max: 65 } },
     ] },
-  { id: "winter", label: "Mild winters", theme: "climate", weight: 0,
+  { id: "winter", label: "Mild winters", theme: "climate", weight: 4,
     help: "Average January low, 1991-2020 (PRISM). Warmer is better by default. Pick ideal range under details for real but not brutal winters (full marks for lows of 12-28°F).",
     parts: [
       { metric: "jan_low_f", ramp: "temp", label: "January average low", unit: "°F", digits: 0, mode: "higher", mix: 1,
         curve: [[-15, 0], [0, 40], [12, 100], [28, 100], [38, 50], [50, 20]], reqDefault: { min: 20 } },
     ] },
-  { id: "soil", label: "Soil", theme: "land", weight: 5,
+  { id: "soil", label: "Soil", theme: "land", weight: 0,
     help: "Share of land suited to cultivation (capability class I-III) and rated prime farmland.",
     parts: [
       { metric: "pct_lcc_1_3", ramp: "earth", label: "Capability class I-III", unit: "% of land", digits: 0, mode: "higher", mix: 1,
         reqDefault: { min: 30 } },
       { metric: "pct_prime", ramp: "earth", label: "Prime farmland", unit: "% of land", digits: 0, mode: "higher", mix: 1 },
     ] },
-  { id: "terrain", label: "Terrain", theme: "land", weight: 3,
+  { id: "terrain", label: "Terrain", theme: "land", weight: 0,
     help: "Gentle land you can work, and some hills for character and drainage.",
     parts: [
       { metric: "pct_gentle_slope", ramp: "gentle", label: "Land under 15% slope", unit: "%", digits: 0, mode: "higher", mix: 1,
@@ -229,7 +229,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "fmr_2br", ramp: "price", label: "2-bedroom fair market rent, FY2026 (HUD)", unit: "$/month", digits: 0, mode: "lower", mix: 1,
         reqDefault: { max: 1400 } },
     ] },
-  { id: "jobs", label: "Low unemployment", theme: "cost", weight: 0,
+  { id: "jobs", label: "Low unemployment", theme: "cost", weight: 4,
     help: "Share of the labor force without a job and looking for one. Two sources, blended: the official BLS 2025 annual rate (counts double: it is current) and the ACS 2020-2024 average.",
     parts: [
       { metric: "unemployment_bls", ramp: "danger", label: "Unemployment rate, 2025 (BLS)", unit: "%", digits: 1, mode: "lower", mix: 2,
@@ -237,7 +237,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "unemployment_pct", ramp: "danger", label: "Unemployment rate, 2020-2024 average (ACS)", unit: "%", digits: 1, mode: "lower", mix: 1,
         reqDefault: { max: 6 } },
     ] },
-  { id: "rural", label: "Rural and private", theme: "rural", weight: 5,
+  { id: "rural", label: "Rural and private", theme: "rural", weight: 0,
     help: "Fewer people per square mile, and a more rural county type.",
     parts: [
       { metric: "density_per_sqmi", ramp: "people", label: "Population density", unit: "people/sq mi", digits: 0, mode: "lower", mix: 1,
@@ -245,26 +245,26 @@ HS.DEFAULT_CRITERIA = [
       { metric: "rucc_2023", ramp: "people", reverse: true, label: "How rural (USDA code: 1 metro, 9 most rural)", unit: "", digits: 0, mode: "higher", mix: 1,
         reqDefault: { min: 4 } },
     ] },
-  { id: "remote", label: "Town for errands", theme: "access", weight: 3,
+  { id: "remote", label: "Town for errands", theme: "access", weight: 0,
     help: "Typical drive from where the county's people live to the nearest town of 10,000+ (groceries, hardware, school). Full marks within 20 min, none past an hour. OpenStreetMap roads, no traffic; rural drive times tend to run long.",
     parts: [
       { metric: "drive_min_10k", ramp: "distance", label: "Drive to a 10k+ town", unit: "min", digits: 0, mode: "band", mix: 1,
         curve: [[0, 100], [20, 100], [40, 50], [60, 0]], reqDefault: { max: 30 } },
     ],
     extra: [{ field: "city_10k", label: "Nearest 10k+ town" }] },
-  { id: "migration", label: "Low in-migration", theme: "rural", weight: 3,
+  { id: "migration", label: "Low in-migration", theme: "rural", weight: 0,
     help: "Population change since 2020. Fast growth usually means rising prices and crowding; fast decline often means closing schools and stores. Ideal: about steady.",
     parts: [
       { metric: "pop_change_pct", ramp: "change", diverging: true, label: "Population change 2020-2025", unit: "%", digits: 1, mode: "band", mix: 1,
         curve: [[-15, 20], [-3, 100], [5, 100], [20, 0]], reqDefault: { max: 5 } },
     ] },
-  { id: "community", label: "Homesteading community", theme: "rural", weight: 3,
+  { id: "community", label: "Homesteading community", theme: "rural", weight: 0,
     help: "Small farms (1-179 acres) per 1,000 residents.",
     parts: [
       { metric: "small_farms_per_1k", ramp: "farms", label: "Small farms", unit: "per 1,000 people", digits: 1, mode: "higher", mix: 1,
         reqDefault: { min: 10 } },
     ] },
-  { id: "near_city", label: "Near a city", theme: "access", weight: 4,
+  { id: "near_city", label: "Near a city", theme: "access", weight: 5,
     help: "Typical drive from where the county's people live to the nearest city of the size you pick: 50k+ small city, 100k+ city, 250k+ mid-size city, 400k+ regional hub (Boise, Spokane), 1M+ major metro (includes Oklahoma City, Louisville, New Orleans, just under 1M), 2M+ big metro (Denver, Portland), 5M+ the nine largest (New York, LA, Chicago, Dallas, Houston, Miami, Philadelphia, DC, Atlanta). Sizes are Census 2020 urban areas. Closer is better: full marks within 20 min, 40 at an hour, none past 2 hours. OpenStreetMap roads, no traffic; rural drive times tend to run long.",
     parts: [
       { metric: "drive_min_100k", label: "Drive to a city", unit: "min", digits: 0, mode: "band", mix: 1, ramp: "distance",
@@ -276,7 +276,7 @@ HS.DEFAULT_CRITERIA = [
     help: "Share of households with a broadband subscription (County Health Rankings 2025, from ACS).",
     parts: [{ metric: "pct_broadband", label: "Households with broadband", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net",
       reqDefault: { min: 80 } }] },
-  { id: "healthcare", label: "Healthcare access", theme: "access", weight: 4,
+  { id: "healthcare", label: "Healthcare access", theme: "access", weight: 5,
     help: "Two measures: primary care physicians per 100,000 residents (County Health Rankings 2025), and typical drive minutes from where the county's people live to the nearest hospital with emergency care (general acute care or critical access; FEMA/HIFLD hospital list, OpenStreetMap roads, no traffic).",
     parts: [
       { metric: "primary_care_per_100k", label: "Primary care doctors", unit: "per 100k", digits: 0, mode: "higher", mix: 1, ramp: "health",
@@ -581,6 +581,10 @@ HS.mergeSettings = (saved) => {
   if (Number.isInteger(saved.topN) && saved.topN >= 0) base.topN = saved.topN;
   if (["keep", "drop"].includes(saved.missing)) base.missing = saved.missing;
   if (HS.PRESETS.some((p) => p.id === saved.preset)) base.preset = saved.preset;
+  // a save that is still the untouched old (homestead) Balanced moves to the new defaults.
+  const oldDefault = saved.preset === "balanced" && (saved.criteria || []).every((c) =>
+    c.weight === (c.id in HOMESTEAD ? HOMESTEAD[c.id] : base.criteria.find((b) => b.id === c.id)?.weight));
+  if (oldDefault) return base;
   for (const crit of base.criteria) {
     const s = (saved.criteria || []).find((c) => c.id === crit.id);
     if (!s) continue;
@@ -742,11 +746,21 @@ HS.reasons = (settings, result) => {
 // Each preset starts from the defaults, then sets weights (unlisted criteria keep their
 // default weight) and switches requirements on. Requirement values are in real units.
 // Presets use the button values (High 8, Med 5, Low 3) so what they emphasize is visible on the cards.
+// The homestead-leaning defaults from before Countywise's general default. The Homestead
+// preset is exactly these; the other land presets start from them too.
+const HOMESTEAD = { solar: 4, growing: 5, rain: 5, drought: 4, summer: 0, winter: 0, soil: 5, terrain: 3,
+  jobs: 0, rural: 5, remote: 3, migration: 3, community: 3, healthcare: 4, near_city: 4 };
+HS.HOMESTEAD_WEIGHTS = HOMESTEAD;
+
 HS.PRESETS = [
-  { id: "balanced", label: "Balanced", blurb: "Every criterion at its default weight, no requirements." },
+  { id: "balanced", label: "Balanced",
+    blurb: "Everyday living: cost, safety, jobs, healthcare, comfortable weather, a city in reach. No requirements." },
+  { id: "homestead", label: "Homestead",
+    blurb: "Land and self-reliance: sun, rain, soil, growing season, rural and affordable. No requirements.",
+    weights: { ...HOMESTEAD } },
   { id: "offgrid", label: "Off-grid homestead",
     blurb: "Sun for solar, rain and soil for food, rural and affordable. Requires 120+ frost-free days, 20+ in of rain, under 50 people/sq mi.",
-    weights: { solar: 8, rain: 8, soil: 8, rural: 8, growing: 5, drought: 5, cost: 5, terrain: 5, community: 5,
+    weights: { ...HOMESTEAD, solar: 8, rain: 8, soil: 8, rural: 8, growing: 5, drought: 5, cost: 5, terrain: 5, community: 5,
       near_city: 3, remote: 3, internet: 3, healthcare: 3, air: 3 },
     requires: [
       { crit: "growing", slot: 0, min: 120, max: null },
@@ -755,7 +769,7 @@ HS.PRESETS = [
     ] },
   { id: "smallfarm", label: "Small farm near town",
     blurb: "Good soil and season within reach of a city, with internet and doctors. Requires a 50k+ city within 45 min, 75%+ broadband, 40+ doctors per 100k.",
-    weights: { soil: 8, growing: 8, near_city: 3, internet: 5, rain: 5, community: 5, healthcare: 5, crime: 5,
+    weights: { ...HOMESTEAD, soil: 8, growing: 8, near_city: 3, internet: 5, rain: 5, community: 5, healthcare: 5, crime: 5,
       remote: 5, solar: 3, rural: 5, cost: 8, property_tax: 3, tax: 3, migration: 3 },
     requires: [
       { crit: "near_city", slot: 0, metric: "drive_min_50k", min: null, max: 45 },
@@ -764,7 +778,7 @@ HS.PRESETS = [
     ] },
   { id: "cheap", label: "Cheap and low-tax",
     blurb: "Lowest home and land prices and taxes, safe and low-hazard. Requires no state income tax and a median home under $200,000.",
-    weights: { cost: 8, property_tax: 8, tax: 5, crime: 5, hazard: 5, rural: 5, growing: 5, rain: 5,
+    weights: { ...HOMESTEAD, cost: 8, property_tax: 8, tax: 5, crime: 5, hazard: 5, rural: 5, growing: 5, rain: 5,
       solar: 3, soil: 3, near_city: 3 },
     requires: [
       { crit: "tax", slot: 0, min: null, max: null },
@@ -781,13 +795,13 @@ HS.PRESETS = [
   { id: "remote", label: "Remote worker",
     blurb: "Fast internet, low cost, pleasant weather, a city in reach. Requires 80%+ broadband.",
     weights: { internet: 8, cost: 8, summer: 5, winter: 5, healthcare: 5, crime: 5, property_tax: 5, near_city: 3, remote: 5,
-      rural: 3, hazard: 3, air: 3, tax: 3, drought: 0,
+      rural: 3, hazard: 3, air: 3, tax: 3, drought: 0, jobs: 0,
       solar: 0, growing: 0, rain: 0, soil: 0, terrain: 0, migration: 0, community: 0 },
     requires: [{ crit: "internet", slot: 0, min: 80, max: null }] },
   { id: "retire", label: "Retirement",
     blurb: "Mild winters, low taxes, good healthcare, safe and calm. Requires January lows above 25°F and 40+ doctors per 100k.",
     weights: { winter: 8, healthcare: 8, crime: 8, property_tax: 8, tax: 5, summer: 5, cost: 5, hazard: 5, air: 5, remote: 5,
-      near_city: 3, age: 3, internet: 3, drought: 0, rural: 3, migration: 3,
+      near_city: 3, age: 3, internet: 3, drought: 0, jobs: 0, rural: 3, migration: 3,
       solar: 0, growing: 0, rain: 0, soil: 0, terrain: 0, community: 0 },
     modes: { age: "higher" },
     requires: [

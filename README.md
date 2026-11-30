@@ -2,7 +2,7 @@
 
 **Find where you'd thrive, county by county.**
 
-Countywise scores all 3,109 counties in the lower 48 U.S. states on what matters to you (cost of living, rent, jobs, climate and comfort, safety, schools and families, healthcare, internet, drive time to cities, land, water, public land, and more) and shows the results on an interactive map. Start from a profile (Family home, Remote worker, Retirement, Off-grid homestead, ...), describe what you want in plain words, or set every weight and filter yourself. Built entirely from free, public data; every number links back to its source.
+Countywise scores all 3,109 counties in the lower 48 U.S. states on what matters to you (cost of living, rent, jobs, climate and comfort, safety, schools and families, healthcare, internet, drive time to cities, land, water, public land, and more) and shows the results on an interactive map. Start from a profile (Balanced everyday living, Family home, Remote worker, Retirement, Homestead, Off-grid homestead, ...), describe what you want in plain words, or set every weight and filter yourself. Built entirely from free, public data; every number links back to its source.
 
 Formerly Homestead Scout: it started as a homesteading tool, and homesteading remains one of its profiles.
 
