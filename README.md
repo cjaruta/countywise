@@ -13,6 +13,8 @@ A Python pipeline downloads each public dataset once, loads it into PostGIS, tur
 
 ## Run it locally
 Requires Docker and [uv](https://docs.astral.sh/uv/).
+
+Free API keys go in `.env` (see `.env.example`): `ORS_API_KEY` (openrouteservice, drive times), `DATA_GOV_API_KEY` (FBI agency locations), `BLS_API_KEY` (county unemployment). One input is downloaded by hand because zillow.com refuses scripts: the county Zillow Home Value Index CSV from https://www.zillow.com/research/data/ (Home Values, "ZHVI All Homes (SFR, Condo/Co-op) Time Series, Smoothed, Seasonally Adjusted", Geography: County) saved into `data/raw/zillow/`. Without it, home values fall back to ACS x FHFA price growth.
 ```
 make db-up
 make pipeline STATES=ALL     # first run downloads ~10 GB and takes ~1 hour; later runs ~5 min
@@ -62,8 +64,21 @@ make serve                   # http://localhost:8000
 | State: income and sales tax | Tax Foundation 2026 [income tax](https://taxfoundation.org/data/all/state/state-income-tax-rates-2026/) and [sales tax](https://taxfoundation.org/data/all/state/sales-tax-rates/) tables, hand-entered in `sql/state_facts.sql` | Jan 1, 2026 | state | Facts, cited |
 | State: party control | [NCSL State Partisan Composition](https://www.ncsl.org/about-state-legislatures/state-partisan-composition), hand-entered | Oct 2026 | state | Facts, cited |
 
+## How accuracy is checked
+`make check` (a few seconds) tests the real outputs on every run, including:
+- Climate grids against NOAA station normals: rain within 2.5% (median), July high 0.6 F, January low 1.0 F, frost-free days about a week.
+- Public land against Congressional Research Service state federal-land shares (14 states, within 5 points).
+- Soil scores filled by map sampling against the full tabulation (25 counties, within 2 points).
+- BLS vs Census unemployment agreement in large counties; drive times never shorter to a bigger city.
+- Known counties (Phoenix hot, Duluth cold, Miami muggy, Sevier TN in the Smokies) and 254 realistic search sentences.
+
+Where two independent sources exist they are blended (rent: ACS + HUD; unemployment: BLS + ACS; lakes: HydroLAKES + Natural Earth) or one fills the other's gaps (home values: Zillow, else ACS x FHFA growth).
+
 ## Limitations
 - County averages hide variation inside large or mountainous counties.
 - Percentile scores are relative to the counties loaded.
 - Drive times use OpenStreetMap roads with no traffic, from each county's population center; rural times tend to run long.
-- Some western counties lack detailed soil surveys and show "no data" for soil.
+- Home values: Zillow's file must be re-downloaded by hand to refresh; FHFA's county indexes are labeled developmental.
+- Crime rates cover city and county police only; counties under 50% reporting in every year 2022-2025 have no rate.
+- Broadband availability (FCC) is not included yet; internet access is the household subscription rate.
+- Soil scores for 96 counties (where USDA's county acreage table is empty or thin) are estimated from 400 sampled map points, about +/-2.5 points.
