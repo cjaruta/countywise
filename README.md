@@ -28,7 +28,7 @@ make serve                   # http://localhost:8000
 | 1 Solar | NSRDB PSM v3 multi-year GHI, via [Internet Archive copy](https://web.archive.org/web/20201017065555/https://www.nrel.gov/gis/assets/data/nsrdbv3_ghi.zip) of NREL's file; cite Sengupta et al. 2018 | 1998-2016 average | ~4 km | U.S. Government work |
 | 1 Solar (cross-check) | [NASA POWER](https://power.larc.nasa.gov/) climatology | 2001-2025 | 1 degree | Public |
 | 2 Growing season | [gridMET](https://www.climatologylab.org/gridmet.html) daily minimum temperature (Abatzoglou 2013) | 1991-2020 | ~4 km | CC0 |
-| 2 Growing season (validation) | [NOAA U.S. Climate Normals](https://www.ncei.noaa.gov/data/normals-annualseasonal/1991-2020/) | 1991-2020 | stations | Public domain |
+| Climate validation (frost, rain, July high, January low) | [NOAA U.S. Climate Normals](https://www.ncei.noaa.gov/data/normals-annualseasonal/1991-2020/), annual/seasonal and [monthly](https://www.ncei.noaa.gov/data/normals-monthly/1991-2020/) | 1991-2020 | stations | Public domain |
 | 3 Rainfall | [PRISM](https://prism.oregonstate.edu) 30-year normals, PRISM Group, Oregon State University, accessed Nov 2026 | 1991-2020 | 800 m | Free with attribution |
 | Summer heat, mugginess, winter cold | [PRISM](https://prism.oregonstate.edu) monthly normals: July mean high (tmax), July mean dew point (tdmean), January mean low (tmin), accessed Nov 2026 | 1991-2020 | 800 m | Free with attribution |
 | 4 Soil | [USDA NRCS SSURGO via Soil Data Access](https://sdmdataaccess.sc.egov.usda.gov/): county acreage tables, plus 400 sampled map points per county where the tables cover under half the land (96 counties; checked within 2 points of the tables on 25 counties) | current | county acreage / sampled map | Public domain |

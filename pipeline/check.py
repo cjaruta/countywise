@@ -216,6 +216,42 @@ def check_frost_vs_noaa(conn) -> None:
        f"median bias {bias:+.0f}, {within:.0f}% within 3 weeks")
 
 
+def check_prism_vs_noaa(conn) -> None:
+    """PRISM rain and temperature vs NOAA station normals.
+
+    PRISM is fitted to these stations, so close agreement is expected: this guards our
+    own handling (unit conversion, the right month, the right file), not PRISM itself.
+    Medians, because a station on a hilltop or in a valley can differ from its 800 m cell.
+    """
+    from pipeline.sources import prism
+    if not conn.execute(text("SELECT to_regclass('noaa_climate_stations')")).scalar():
+        print("[skip] noaa_climate_stations not loaded (make pipeline STATES=ALL ONLY=noaa)")
+        return
+    tests = [  # column, PRISM metric, convert raster value to station units, label, max median abs error, max |bias|
+        ("ann_prcp_in", "precip_in", lambda v: v / prism.MM_PER_INCH, "annual precipitation (in)", None, None),
+        ("jul_tmax_f", "july_high_f", lambda v: v * 9 / 5 + 32, "July mean high (F)", 2.0, 1.5),
+        ("jan_tmin_f", "jan_low_f", lambda v: v * 9 / 5 + 32, "January mean low (F)", 2.5, 1.5),
+    ]
+    for col, metric, conv, label, max_mae, max_bias in tests:
+        rows = conn.execute(text(f"SELECT ST_X(geom), ST_Y(geom), {col} FROM noaa_climate_stations WHERE {col} IS NOT NULL")).all()
+        with rasterio.open(prism._raster(*prism.NORMALS[metric])) as src:
+            raw = np.array([v[0] for v in src.sample([(x, y) for x, y, _ in rows])], dtype=float)
+            if src.nodata is not None:
+                raw[raw == src.nodata] = np.nan
+        grid, noaa = conv(raw), np.array([r[2] for r in rows], dtype=float)
+        keep = ~np.isnan(grid) & (raw > -9000)
+        err = grid[keep] - noaa[keep]
+        if col == "ann_prcp_in":   # rain varies by orders of magnitude: compare in percent
+            rel = err / np.maximum(noaa[keep], 1) * 100
+            mae, bias = np.median(np.abs(rel)), np.median(rel)
+            ok(mae <= 8 and abs(bias) <= 4, f"PRISM {label} vs {keep.sum()} NOAA stations: "
+               f"median abs error {mae:.1f}%, median bias {bias:+.1f}%")
+        else:
+            mae, bias = np.median(np.abs(err)), np.median(err)
+            ok(mae <= max_mae and abs(bias) <= max_bias, f"PRISM {label} vs {keep.sum()} NOAA stations: "
+               f"median abs error {mae:.1f}, median bias {bias:+.1f}")
+
+
 def check_solar_vs_power(conn) -> None:
     """Annual GHI should be within 15% of NASA POWER at the cached spot points."""
     for geoid in nsrdb.SPOT_POINTS:
@@ -401,6 +437,7 @@ def main() -> int:
             check_ct_crosswalk(conn)
             check_drive(conn)
             check_frost_vs_noaa(conn)
+            check_prism_vs_noaa(conn)
             check_solar_vs_power(conn)
             check_spec_spots(conn)
             check_water(conn)
