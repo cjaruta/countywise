@@ -122,6 +122,8 @@ RANGES = {
     "pm25": (0, 50, 0.03),
     "water_violation": (0, 1, 0.03),
     "pct_pop_water_violation": (0, 100, 0.01),
+    "pct_bb_100_20": (0, 100, 0.01),   # FCC; 0 = no wired or fixed wireless 100/20 anywhere
+    "pct_fiber": (0, 100, 0.01),
     "drive_min_hospital": (0, 240, 0.01),   # minutes; the most remote counties are 2-3 hours out   # a few counties have no community water system (all wells)
     "drought_pct": (0, 100, 0.001),   # DC has no Drought Monitor row
     # Crime: null where reporting agencies cover < 50% of the county. Loving County, TX
@@ -361,6 +363,21 @@ def check_soil_sampling(conn) -> None:
        f"{v['mae_prime']:.1f} pts (prime); both under 5")
 
 
+def check_broadband(conn) -> None:
+    """FCC availability: full coverage, usually at least the subscription rate, known extremes.
+
+    It correlates only weakly with subscriptions (r about 0.3), and that is expected: remote
+    counties with no wired service still subscribe through satellite, which ACS counts.
+    """
+    n, above, arl, esm = conn.execute(text("""SELECT count(pct_bb_100_20),
+        avg((pct_bb_100_20 >= pct_broadband - 5)::int),
+        max(pct_bb_100_20) FILTER (WHERE geoid = '51013'), max(pct_bb_100_20) FILTER (WHERE geoid = '32009')
+        FROM county_metrics""")).one()
+    ok(n >= 3100 and above > 0.6 and arl >= 99 and esm < 20,
+       f"broadband: FCC 100/20 for {n} counties, {above:.0%} at least the subscription rate (within 5 pts); "
+       f"Arlington VA {arl:.0f}%, Esmeralda NV {esm:.1f}%")
+
+
 def check_drinking_water(conn) -> None:
     """EPA water agrees in direction with the CHR yes/no flag built from the same SDWIS data."""
     flagged, clean = conn.execute(text("""SELECT
@@ -458,6 +475,7 @@ def main() -> int:
             check_bls(conn)
             check_soil_sampling(conn)
             check_drinking_water(conn)
+            check_broadband(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()

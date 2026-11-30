@@ -42,6 +42,8 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS home_value_now double precis
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS home_value_src double precision;   -- 1 Zillow, 2 ACS x county FHFA, 3 ACS x state FHFA
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_pop_water_violation double precision;   -- EPA SDWIS 2023-2025
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_hospital double precision;   -- ORS to nearest acute/critical access hospital
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_bb_100_20 double precision;   -- FCC BDC June 2026
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_fiber double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS fmr_2br double precision;   -- HUD FY2026 2-bedroom Fair Market Rent
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_land double precision;   -- PAD-US 4.1 (% of county)
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_open double precision;   -- PAD-US 4.1 (% of county)

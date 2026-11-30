@@ -35,6 +35,8 @@ WITH long AS (
         ('home_value_now', home_value_now),
         ('pct_pop_water_violation', pct_pop_water_violation),
         ('drive_min_hospital', drive_min_hospital),
+        ('pct_bb_100_20', pct_bb_100_20),
+        ('pct_fiber', pct_fiber),
         ('unemployment_bls', unemployment_bls),
         ('pct_public_land', pct_public_land),
         ('pct_public_open', pct_public_open),

@@ -14,7 +14,7 @@ A Python pipeline downloads each public dataset once, loads it into PostGIS, tur
 ## Run it locally
 Requires Docker and [uv](https://docs.astral.sh/uv/).
 
-Free API keys go in `.env` (see `.env.example`): `ORS_API_KEY` (openrouteservice, drive times), `DATA_GOV_API_KEY` (FBI agency locations), `BLS_API_KEY` (county unemployment). One input is downloaded by hand because zillow.com refuses scripts: the county Zillow Home Value Index CSV from https://www.zillow.com/research/data/ (Home Values, "ZHVI All Homes (SFR, Condo/Co-op) Time Series, Smoothed, Seasonally Adjusted", Geography: County) saved into `data/raw/zillow/`. Without it, home values fall back to ACS x FHFA price growth.
+Free API keys go in `.env` (see `.env.example`): `ORS_API_KEY` (openrouteservice, drive times), `DATA_GOV_API_KEY` (FBI agency locations), `BLS_API_KEY` (county unemployment). Two inputs are downloaded by hand because their sites refuse scripts. The FCC county broadband summary from https://broadbandmap.fcc.gov/data-download (Fixed Broadband, Summary by Geography, the `bdc_us_fixed_broadband_summary_by_geography_*.zip`) saved into `data/raw/fcc/`; without it, internet access uses subscriptions only. And the county Zillow Home Value Index CSV from https://www.zillow.com/research/data/ (Home Values, "ZHVI All Homes (SFR, Condo/Co-op) Time Series, Smoothed, Seasonally Adjusted", Geography: County) saved into `data/raw/zillow/`. Without it, home values fall back to ACS x FHFA price growth.
 ```
 make db-up
 make pipeline STATES=ALL     # first run downloads ~10 GB and takes ~1 hour; later runs ~5 min
@@ -43,6 +43,7 @@ make serve                   # http://localhost:8000
 | 9, 11 Farmland value, small farms | [USDA NASS Census of Agriculture](https://www.nass.usda.gov/datasets) | 2022 | county | Public domain |
 | 10 Hazards | [FEMA National Risk Index](https://www.fema.gov/about/openfema/data-sets/national-risk-index-data) v1.20 | Dec 2025 | county | Public domain |
 | 12 Income tax | Static table in `sql/income_tax.sql` | 2026 | state | n/a |
+| Broadband availability (homes with 100/20 Mbps by wire or fixed wireless; fiber) | [FCC National Broadband Map](https://broadbandmap.fcc.gov/data-download), Fixed Broadband Summary by Geography (downloaded by hand) | June 2026 data, released Nov 2026 | county (homes) | U.S. government data |
 | Drive time to the nearest hospital with emergency care | Hospitals: FEMA [Hospitals RAPT](https://services.arcgis.com/XG15cJAlne2vxtgt/arcgis/rest/services/Hospitals_RAPT/FeatureServer) layer (from DHS HIFLD; open general acute care and critical access, validated to 2025); routes: [openrouteservice](https://openrouteservice.org/) | 2025 | hospital points | U.S. government data; ORS terms, OSM ODbL |
 | Drinking water (people on systems with health-based violations, 2023-2025) | [EPA ECHO Safe Drinking Water Act downloads](https://echo.epa.gov/tools/data-downloads) (SDWIS, latest quarter) | 2023-2025 | water system, split to counties served | Public domain |
 | Internet, healthcare, air, water | [County Health Rankings & Roadmaps](https://www.countyhealthrankings.org/) 2025, University of Wisconsin Population Health Institute | 2025 release | county | Free with attribution |
@@ -82,5 +83,5 @@ Where two independent sources exist they are blended (rent: ACS + HUD; unemploym
 - Drive times use OpenStreetMap roads with no traffic, from each county's population center; rural times tend to run long.
 - Home values: Zillow's file must be re-downloaded by hand to refresh; FHFA's county indexes are labeled developmental.
 - Crime rates cover city and county police only; counties under 50% reporting in every year 2022-2025 have no rate.
-- Broadband availability (FCC) is not included yet; internet access is the household subscription rate.
+- Broadband availability is what providers report to the FCC, which can overstate service; satellite is left out because it is reported nearly everywhere.
 - Soil scores for 96 counties (where USDA's county acreage table is empty or thin) are estimated from 400 sampled map points, about +/-2.5 points.
