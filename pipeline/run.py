@@ -15,7 +15,7 @@ log = logging.getLogger("pipeline")
 
 def main() -> None:
     """Parse the state list and run each stage in order, timing each one."""
-    parser = argparse.ArgumentParser(description="Run the Homestead Scout pipeline.")
+    parser = argparse.ArgumentParser(description="Run the Countywise pipeline.")
     parser.add_argument("--states", default="TN", help='e.g. "TN ME" or "ALL"')
     parser.add_argument("--only", default="", help='run just these stages, e.g. "metrics export"')
     args = parser.parse_args()

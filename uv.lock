@@ -117,6 +117,47 @@ wheels = [
 ]
 
 [[package]]
+name = "countywise"
+version = "0.1.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "exactextract" },
+    { name = "geoalchemy2" },
+    { name = "geopandas" },
+    { name = "netcdf4" },
+    { name = "openpyxl" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pyarrow" },
+    { name = "pyproj" },
+    { name = "python-dotenv" },
+    { name = "rasterio" },
+    { name = "rasterstats" },
+    { name = "requests" },
+    { name = "shapely" },
+    { name = "sqlalchemy" },
+    { name = "xarray" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "exactextract", specifier = ">=0.3.0" },
+    { name = "geoalchemy2", specifier = ">=0.21.0" },
+    { name = "geopandas", specifier = ">=1.2.0" },
+    { name = "netcdf4", specifier = ">=1.7.5.1.post1" },
+    { name = "openpyxl", specifier = ">=3.1.5" },
+    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
+    { name = "pyarrow", specifier = ">=26.0.1" },
+    { name = "pyproj", specifier = ">=3.8.0" },
+    { name = "python-dotenv", specifier = ">=1.2.4" },
+    { name = "rasterio", specifier = ">=1.5.2" },
+    { name = "rasterstats", specifier = ">=0.21.0" },
+    { name = "requests", specifier = ">=2.34.2" },
+    { name = "shapely", specifier = ">=2.2.0" },
+    { name = "sqlalchemy", specifier = ">=2.1.9" },
+    { name = "xarray", specifier = ">=2026.9.0" },
+]
+
+[[package]]
 name = "et-xmlfile"
 version = "2.0.0"
 source = { registry = "https://pypi.org/simple" }
@@ -170,47 +211,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/d3/6b/079d42d468f6537b0e8ba04ad411d53fe6b03070801e5b85328b01d28772/geopandas-1.2.0.tar.gz", hash = "sha256:72425b0dec1b77122b1e00f72c2b3b91f320cf0331ae236d37e26865e8808628", size = 337713, upload-time = "2026-09-28T15:53:57.721Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c7/26/10e1061c79b388621b7bae46fcd4942a8c62f960018adf4c38719e9e91ac/geopandas-1.2.0-py3-none-any.whl", hash = "sha256:948fd57df4f713697d5cce149333c0e4714965320c9f5ffa411666c577962eba", size = 368068, upload-time = "2026-09-28T15:53:55.62Z" },
-]
-
-[[package]]
-name = "homestead-scout"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "exactextract" },
-    { name = "geoalchemy2" },
-    { name = "geopandas" },
-    { name = "netcdf4" },
-    { name = "openpyxl" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pyarrow" },
-    { name = "pyproj" },
-    { name = "python-dotenv" },
-    { name = "rasterio" },
-    { name = "rasterstats" },
-    { name = "requests" },
-    { name = "shapely" },
-    { name = "sqlalchemy" },
-    { name = "xarray" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "exactextract", specifier = ">=0.3.0" },
-    { name = "geoalchemy2", specifier = ">=0.21.0" },
-    { name = "geopandas", specifier = ">=1.2.0" },
-    { name = "netcdf4", specifier = ">=1.7.5.1.post1" },
-    { name = "openpyxl", specifier = ">=3.1.5" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.9" },
-    { name = "pyarrow", specifier = ">=26.0.1" },
-    { name = "pyproj", specifier = ">=3.8.0" },
-    { name = "python-dotenv", specifier = ">=1.2.4" },
-    { name = "rasterio", specifier = ">=1.5.2" },
-    { name = "rasterstats", specifier = ">=0.21.0" },
-    { name = "requests", specifier = ">=2.34.2" },
-    { name = "shapely", specifier = ">=2.2.0" },
-    { name = "sqlalchemy", specifier = ">=2.1.9" },
-    { name = "xarray", specifier = ">=2026.9.0" },
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-// Homestead Scout: map, panels, and controls (UI rebuilt in).
+// Countywise: map, panels, and controls (UI rebuilt in).
 //
 // Data flow: metrics.json (raw values + percentiles) -> HS.scoreCounty with the
 // user's settings (scoring.js) -> per-county results -> MapLibre feature state
@@ -15,8 +15,16 @@
 //   single view - one criterion over the whole country: a measured value in a
 //                 themed color ramp, or that criterion's 0-100 score (red to green)
 
-const STORAGE_KEY = "homestead-scout-settings";
-const UI_KEY = "homestead-scout-ui";
+const STORAGE_KEY = "countywise-settings";
+const UI_KEY = "countywise-ui";
+// Renamed from Homestead Scout: copy saved settings from the old keys once, then drop them.
+try {
+  for (const [old, key] of [["homestead-scout-settings", STORAGE_KEY], ["homestead-scout-ui", UI_KEY]]) {
+    const v = localStorage.getItem(old);
+    if (v !== null && localStorage.getItem(key) === null) localStorage.setItem(key, v);
+    localStorage.removeItem(old);
+  }
+} catch { /* storage blocked: nothing to carry over */ }
 
 // Map colors per theme. Match score: brighter/greener = better on both basemaps.
 const PALETTE = {

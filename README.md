@@ -1,6 +1,10 @@
-# Homestead Scout
+# Countywise
 
-Scores every county in the lower 48 U.S. states for homesteading on 12 criteria (sun, growing season, rainfall, soil, terrain, rurality, distance to town, in-migration, cost, natural hazards, small-farm community, state income tax) and shows the results on an interactive map. Built entirely from free, public data.
+**Find where you'd thrive, county by county.**
+
+Countywise scores all 3,109 counties in the lower 48 U.S. states on what matters to you (cost of living, rent, jobs, climate and comfort, safety, schools and families, healthcare, internet, drive time to cities, land, water, public land, and more) and shows the results on an interactive map. Start from a profile (Family home, Remote worker, Retirement, Off-grid homestead, ...), describe what you want in plain words, or set every weight and filter yourself. Built entirely from free, public data; every number links back to its source.
+
+Formerly Homestead Scout: it started as a homesteading tool, and homesteading remains one of its profiles.
 
 Status: work in progress. All 3,109 counties in the lower 48 are scored; deployment coming.
 
@@ -57,5 +61,5 @@ make serve                   # http://localhost:8000
 ## Limitations
 - County averages hide variation inside large or mountainous counties.
 - Percentile scores are relative to the counties loaded.
-- Distances are straight-line, not drive time.
+- Drive times use OpenStreetMap roads with no traffic, from each county's population center; rural times tend to run long.
 - Some western counties lack detailed soil surveys and show "no data" for soil.

@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Homestead Scout</title>
-  <meta name="description" content="Score every U.S. county on what matters to you: climate, land, cost, access, safety, water, and more.">
+  <title>Countywise</title>
+  <meta name="description" content="Countywise: find where you'd thrive, county by county. Every U.S. county scored on what matters to you: cost, climate, jobs, safety, schools, land, water, and more, from free public data.">
   <script>
     // Pick light or dark before anything paints (no flash): saved choice, else the system setting.
     try {
-      const saved = JSON.parse(localStorage.getItem("homestead-scout-ui") || "{}").theme;
+      const saved = JSON.parse(localStorage.getItem("countywise-ui") || localStorage.getItem("homestead-scout-ui") || "{}").theme;
       document.documentElement.dataset.theme = saved || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     } catch { document.documentElement.dataset.theme = "light"; }
   </script>
@@ -22,7 +22,7 @@
   <header class="topbar">
     <div class="brand">
       <svg class="logo" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
-      <span class="brand-name">Homestead Scout</span>
+      <span class="brand-name">Countywise</span>
     </div>
     <form id="search" class="search" role="search">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>

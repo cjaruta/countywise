@@ -1,4 +1,4 @@
-# Homestead Scout task runner. Run `make help` to list targets.
+# Countywise task runner. Run `make help` to list targets.
 # Every target uses `uv run` so the right Python and packages are used.
 
 STATES ?= TN

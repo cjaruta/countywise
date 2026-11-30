@@ -1,1 +1,1 @@
-"""Homestead Scout data pipeline: download, load, score, and export county data."""
+"""Countywise data pipeline: download, load, score, and export county data."""

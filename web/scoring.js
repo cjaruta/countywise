@@ -1,4 +1,4 @@
-// Homestead Scout scoring engine (runs in the browser). Model: SPEC "Scoring model".
+// Countywise scoring engine (runs in the browser). Model: SPEC "Scoring model".
 //
 // Inputs per county (from web/data/metrics.json):
 //   raw: the measured values (inches of rain, miles to town, ...)

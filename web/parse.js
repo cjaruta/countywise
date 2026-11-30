@@ -1,4 +1,4 @@
-// Homestead Scout: "describe what you want" search.
+// Countywise: "describe what you want" search.
 //
 // Turns a short sentence into settings changes, entirely in the browser: no AI
 // service, no download, works on a phone. It is a phrase matcher, not a language
