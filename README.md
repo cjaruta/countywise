@@ -45,6 +45,11 @@ make serve                   # http://localhost:8000
 | Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
 | Satellite imagery (zoomed in) | [USGS The National Map imagery](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer) (USDA NAIP) | refreshed 2024 | ~1 m | Public domain |
+| State outlines | [Census cartographic boundary states](https://www2.census.gov/geo/tiger/GENZ2025/shp/) | 2025 | 1:500,000 | Public domain |
+| State: biggest cities | [Census city and town population estimates](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/cities/totals/) | 2025 | incorporated places | Public domain |
+| State: 2024 presidential vote | [MIT Election Data and Science Lab](https://doi.org/10.7910/DVN/42MVDX), U.S. President 1976-2024 | 2024 | state | CC0 |
+| State: income and sales tax | Tax Foundation 2026 [income tax](https://taxfoundation.org/data/all/state/state-income-tax-rates-2026/) and [sales tax](https://taxfoundation.org/data/all/state/sales-tax-rates/) tables, hand-entered in `sql/state_facts.sql` | Jan 1, 2026 | state | Facts, cited |
+| State: party control | [NCSL State Partisan Composition](https://www.ncsl.org/about-state-legislatures/state-partisan-composition), hand-entered | Oct 2026 | state | Facts, cited |
 
 ## Limitations
 - County averages hide variation inside large or mountainous counties.

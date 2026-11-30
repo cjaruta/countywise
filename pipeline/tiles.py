@@ -26,11 +26,14 @@ def ensure_image() -> None:
         subprocess.run(["docker", "build", "-q", "-t", IMAGE, "-f", DOCKERFILE, "docker/"], check=True)
 
 
-def build(geojson: Path, out: Path) -> None:
+def build(geojson: Path, out: Path, layer: str = "counties",
+          props: tuple[str, ...] = ("geoid", "full_name", "state_abbr")) -> None:
     """Run tippecanoe on `geojson` (EPSG:4326) and write `out` (.pmtiles).
 
+    Used for counties.pmtiles and states.pmtiles (layer "states").
+
     Options, in plain English:
-      -l counties                  layer name the map refers to
+      -l <layer>                   layer name the map refers to
       -Z 2 -z 10                   zoom levels 2 (country) to 10 (county detail)
       --detect-shared-borders      simplify neighbors' shared edges identically (no slivers or gaps)
       --no-tiny-polygon-reduction  never drop small counties (e.g. Virginia's cities) when zoomed out
@@ -41,10 +44,10 @@ def build(geojson: Path, out: Path) -> None:
     root = Path.cwd()
     cmd = [
         "docker", "run", "--rm", "-u", f"{os.getuid()}:{os.getgid()}", "-v", f"{root}:/work", IMAGE,
-        "-o", str(out), "--force", "-l", "counties", "-Z", "2", "-z", "10",
+        "-o", str(out), "--force", "-l", layer, "-Z", "2", "-z", "10",
         "--detect-shared-borders", "--no-tiny-polygon-reduction",
         "--no-feature-limit", "--no-tile-size-limit",
-        "-y", "geoid", "-y", "full_name", "-y", "state_abbr",
+        *[a for p in props for a in ("-y", p)],
         "--quiet", str(geojson),
     ]
     subprocess.run(cmd, check=True)

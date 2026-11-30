@@ -29,6 +29,9 @@ log = logging.getLogger(__name__)
 SHAPES_PATH = Path("data/processed/counties_shapes.geojson")
 OUT_PATH = Path("web/data/counties.pmtiles")
 METRICS_PATH = Path("web/data/metrics.json")
+STATE_SHAPES_PATH = Path("data/processed/states_shapes.geojson")
+STATE_TILES_PATH = Path("web/data/states.pmtiles")
+STATES_PATH = Path("web/data/states.json")
 
 SHAPES_QUERY = """
 SELECT geoid, full_name, state_abbr, geom
@@ -79,6 +82,7 @@ def export(engine: Engine, states: list[str]) -> Path:
     fips = [CONUS_STATES[s] for s in states]
     write_shapes(engine, fips)
     write_metrics(engine, fips, states)
+    write_states(engine)
     return OUT_PATH
 
 
@@ -129,6 +133,36 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
     out = {"generated": dt.date.today().isoformat(), "states": states, "counties": counties}
     METRICS_PATH.write_text(json.dumps(out, separators=(",", ":")))
     log.info("Wrote %s: %d counties, %.2f MB", METRICS_PATH, len(counties), METRICS_PATH.stat().st_size / 1e6)
+
+
+def write_states(engine: Engine) -> None:
+    """State outlines (states.pmtiles) and the state card numbers (states.json).
+
+    Always all 49 (lower 48 + DC). The county roll-ups (sql/state_metrics.sql) cover
+    whichever counties are loaded, so they are only complete after a STATES=ALL run.
+    """
+    with engine.connect() as conn:
+        sm = pd.read_sql("SELECT * FROM state_metrics", conn).set_index("state_abbr")
+        cities = pd.read_sql("SELECT * FROM state_cities ORDER BY state_abbr, rank", conn)
+        bbox = pd.read_sql("SELECT state_abbr, ST_XMin(geom) x0, ST_YMin(geom) y0, ST_XMax(geom) x1, "
+                           "ST_YMax(geom) y1 FROM states", conn).set_index("state_abbr")
+    shapes = gpd.read_postgis("SELECT state_abbr, name, geom FROM states", engine, geom_col="geom")
+    data = json.loads(shapes.to_json(drop_id=True, to_wgs84=True))
+    data["features"] = [_round_feature(f) for f in data["features"]]
+    STATE_SHAPES_PATH.write_text(json.dumps(data, separators=(",", ":")))
+    tiles.build(STATE_SHAPES_PATH, STATE_TILES_PATH, layer="states", props=("state_abbr", "name"))
+
+    out = {}
+    for st, row in sm.iterrows():
+        rec = {k: (_clean(v, 2) if isinstance(v, float) else _clean(v)) for k, v in row.items()}
+        rec["pop"] = int(row["pop"])
+        b = bbox.loc[st]
+        rec["bbox"] = [round(b["x0"], 3), round(b["y0"], 3), round(b["x1"], 3), round(b["y1"], 3)]
+        rec["cities"] = [{"name": r.name, "pop": int(r.pop)} for r in cities[cities.state_abbr == st].itertuples()]
+        out[st] = rec
+    STATES_PATH.write_text(json.dumps({"generated": dt.date.today().isoformat(), "states": out},
+                                      separators=(",", ":")))
+    log.info("Wrote %s: %d states; %s", STATES_PATH, len(out), STATE_TILES_PATH)
 
 
 def _round_feature(feature: dict) -> dict:

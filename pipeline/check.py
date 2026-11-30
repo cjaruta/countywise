@@ -276,6 +276,40 @@ def check_export(conn) -> None:
            for c in metrics.values()), "every county has a name, bbox, and all 12 reference scores")
 
 
+def check_states(conn) -> None:
+    """State overview data: all 49, totals add up, known facts hold."""
+    path = Path("web/data/states.json")
+    if not path.exists():
+        ok(False, f"{path} exists")
+        return
+    st = json.loads(path.read_text())["states"]
+    ok(len(st) == 49, f"{path}: {len(st)} states (48 + DC)")
+    county_pop = conn.execute(text("SELECT sum(pop_2025) FROM county_metrics")).scalar()
+    ok(abs(sum(s["pop"] for s in st.values()) - county_pop) < 1,
+       f"state populations sum to the county total ({sum(s['pop'] for s in st.values()):,})")
+    ok(sum(s["n_counties"] for s in st.values()) == 3109, "every county counted in exactly one state")
+    vote_ok = all(abs(s["rep_pct"] + s["dem_pct"] + s["other_pct"] - 100) < 0.1 for s in st.values())
+    ok(vote_ok, "2024 vote shares add to 100% in every state")
+    shares = ["pct_pop_rural", "pct_land_rural", "pct_bachelors", "pct_broadband"]
+    ok(all(0 <= s[k] <= 100 for s in st.values() for k in shares), f"shares within 0-100 ({', '.join(shares)})")
+    core = ["home_value", "median_income", "frost_free_days", "top_income_pct", "combined_sales_pct", "governor"]
+    ok(all(s[k] is not None for s in st.values() for k in core), "no missing core state facts")
+    ok(all(len(s["cities"]) == (1 if a == "DC" else 5) for a, s in st.items()), "5 biggest cities per state (DC: 1)")
+    spots = [
+        (st["TN"]["cities"][0]["name"] == "Nashville", "TN biggest city is Nashville"),
+        (st["TX"]["cities"][0]["name"] == "Houston", "TX biggest city is Houston"),
+        (st["NJ"]["cities"][1]["name"] == "Jersey City", "NJ 2nd city is Jersey City (name cleaning)"),
+        (st["TX"]["top_income_pct"] == 0 and st["CA"]["top_income_pct"] == 13.3, "TX no income tax, CA 13.3%"),
+        (st["OR"]["combined_sales_pct"] == 0, "OR has no sales tax"),
+        (60 < st["WY"]["rep_pct"] < 80 and 85 < st["DC"]["dem_pct"] < 95, "WY votes R, DC votes D (2024)"),
+        (st["VT"]["pct_pop_rural"] > 50 and st["NJ"]["pct_pop_rural"] == 0, "VT mostly rural, NJ all metro"),
+    ]
+    for cond, msg in spots:
+        ok(cond, f"state spot check: {msg}")
+    tiles_path = Path("web/data/states.pmtiles")
+    ok(tiles_path.exists() and tiles_path.read_bytes()[:7] == b"PMTiles", f"{tiles_path} is a PMTiles file")
+
+
 def check_web_basemap() -> None:
     """Satellite imagery stays off the national view: it must start at zoom 8 or closer."""
     import re
@@ -302,6 +336,7 @@ def main() -> int:
             check_spec_spots(conn)
             check_water(conn)
             check_export(conn)
+            check_states(conn)
         check_web_basemap()
     except Exception as exc:  # report any failure plainly, then fail the make target
         print(f"[FAIL] {exc}")

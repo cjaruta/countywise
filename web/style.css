@@ -412,6 +412,11 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
 .legend-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); margin-top: 5px; }
 .legend-swatch { width: 14px; height: 10px; border-radius: 2px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
 .legend .extra { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); }
+#legend:empty { display: none; }
+.click-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+#legend:empty + .click-row { margin-top: 0; padding-top: 0; border-top: none; }
+.click-label { font-size: 11.5px; color: var(--text-3); }
+.click-label b { color: var(--text); font-weight: 600; }
 
 .view-banner {
   position: absolute; top: 14px; left: calc(var(--rail-w) + var(--panel-w) + 16px); z-index: 6;
@@ -467,6 +472,32 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
 .crit-table .cv { color: var(--text-3); font-size: 11.5px; }
 .crit-table tr.off .cn { color: var(--text-3); font-weight: 400; }
 .crit-table .sc { width: 120px; text-align: right; }
+/* state overview card */
+.chip.stand { background: var(--accent-soft); border-color: var(--accent-mid); color: var(--text); font-size: 12px; }
+.st-table .sv { text-align: right; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; padding-left: 10px; }
+.sf-big { font-size: 13px; }
+.sf-big b { font-size: 18px; font-weight: 700; }
+.sf-bar { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; margin: 6px 0 8px; }
+.sf-bar span { display: block; height: 100%; background: var(--accent); }
+.sf-best { list-style: none; margin: 6px 0 0; padding: 0; }
+.sf-best li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; margin: 0 -6px; border-radius: 6px; cursor: pointer; font-size: 12.5px; }
+.sf-best li:hover { background: var(--surface-2); }
+.sf-best li .muted { margin-left: auto; }
+.ru { margin-top: 10px; }
+.ru-row { display: grid; grid-template-columns: 48px 1fr; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); margin-bottom: 4px; }
+.ru-bar, .vote { display: flex; height: 10px; border-radius: 3px; overflow: hidden; background: var(--surface-3); }
+.ru-bar .u, .ru-key .u { background: #8b96a5; }
+.ru-bar .r, .ru-key .r { background: #6aa56f; }
+.ru-key, .vote-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; color: var(--text-3); margin-top: 4px; }
+.ru-key i, .vote-key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.vote .r, .vote-key .r { background: #c8483f; }
+.vote .d, .vote-key .d { background: #3a6fc4; }
+.vote .o, .vote-key .o { background: #9aa3ad; }
+.small-label { font-size: 12px; margin-bottom: 5px; }
+.cities { margin-top: 12px; }
+.cities .cn { font-size: 12px; font-weight: 500; margin-bottom: 4px; }
+.cities ol { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-2); }
+.cities li span:last-child { float: right; color: var(--text-3); font-variant-numeric: tabular-nums; }
 .mini-bar { display: inline-block; width: 70px; height: 6px; background: var(--surface-3); border-radius: 3px; vertical-align: middle; margin-right: 6px; overflow: hidden; }
 .mini-bar span { display: block; height: 100%; border-radius: 3px; }
 .sc b { font-variant-numeric: tabular-nums; display: inline-block; width: 24px; text-align: right; }
@@ -503,11 +534,13 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
   .legend { left: 10px; bottom: auto; top: 10px; min-width: 0; max-width: 200px; padding: 8px; }
   .legend .legend-row { display: none; }
   .view-banner { left: 10px; top: auto; bottom: calc(54% + 10px); max-width: calc(100% - 20px); }
-  .inspector { top: auto; bottom: 58px; left: 0; right: 0; width: auto; height: 54%; border-radius: 14px 14px 0 0; }
+  /* above the panel sheet (z 9) while open; closing it shows the panel again */
+  .inspector { top: auto; bottom: 58px; left: 0; right: 0; width: auto; height: 54%; border-radius: 14px 14px 0 0; z-index: 11; }
   .popover { right: 8px; }
   .group-head { top: -18px; }
 }
 @media (max-width: 820px) {
-  .legend .sub, .legend .extra { display: none; }
+  .legend .sub, .legend .extra, .click-label { display: none; }
+  .click-row { margin-top: 6px; padding-top: 6px; }
   .legend .title { margin-bottom: 6px; }
 }

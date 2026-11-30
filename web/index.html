@@ -174,7 +174,16 @@
 
     <main id="map" aria-label="Map of county scores"></main>
     <div id="view-banner" class="view-banner" hidden></div>
-    <div id="legend" class="legend"></div>
+    <div class="legend">
+      <div id="legend"></div>
+      <div id="click-row" class="click-row" hidden>
+        <span class="click-label">Click opens <b id="click-now">states</b></span>
+        <span id="click-mode" class="seg mini" role="group" aria-label="What a click on the map opens">
+          <button data-mode="auto" class="lv-off" title="Whole-country view opens states; zoomed in opens counties">Auto</button>
+          <button data-mode="state" class="lv-off">States</button>
+          <button data-mode="county" class="lv-off">Counties</button></span>
+      </div>
+    </div>
     <aside id="details" class="inspector" hidden></aside>
     <div id="tooltip" class="tooltip" hidden></div>
   </div>

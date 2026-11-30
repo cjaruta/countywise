@@ -23,12 +23,12 @@ const PALETTE = {
   light: {
     style: "https://tiles.openfreemap.org/styles/positron",
     total: ["#e8f2e1", "#bfdfb0", "#7fc18d", "#36986b", "#0b6a4c"],
-    filtered: "#e3e6ea", nodata: "#b9c0c8", faded: "#f2f4f6", line: "#ffffff", hover: "#0f1720", selected: "#f97316",
+    filtered: "#e3e6ea", nodata: "#b9c0c8", faded: "#f2f4f6", line: "#ffffff", hover: "#0f1720", selected: "#f97316", stateLine: "#4b5563",
   },
   dark: {
     style: "https://tiles.openfreemap.org/styles/dark",
     total: ["#1c3b34", "#1f5e4a", "#2b8c63", "#55bd78", "#aaeea0"],
-    filtered: "#1e232a", nodata: "#3b434e", faded: "#171b21", line: "#0b0e12", hover: "#ffffff", selected: "#fb923c",
+    filtered: "#1e232a", nodata: "#3b434e", faded: "#171b21", line: "#0b0e12", hover: "#ffffff", selected: "#fb923c", stateLine: "#aab4c0",
   },
 };
 const ABSOLUTE_BREAKS = [40, 55, 70, 85];   // fixed bands for the "Absolute" color option
@@ -40,6 +40,12 @@ const SAT_TILES = "https://basemap.nationalmap.gov/arcgis/rest/services/USGSImag
 const SAT_AUTO_ZOOM = 10;   // "Auto": photos start about where one county fills the screen
 const SAT_ON_ZOOM = 8;      // "Satellite": from state/county scale, never the national view
 let labelBase = {};         // each basemap label layer's own [text color, halo color, halo width]
+// State overview: below this zoom, "Auto" clicks open a state instead of a county.
+const STATE_ZOOM = 5;
+let stateData = null;       // states.json: per state facts, cities, vote, party control
+let selectedState = null;
+const stateCounties = {};   // "TN" -> [geoids]
+const stateRanks = {};      // fact key -> { "TN": 1 = highest of the 48 states }
 
 let settings = loadSettings();
 let ui = loadUi();
@@ -121,6 +127,7 @@ const map = new maplibregl.Map({ container: "map", style: pal().style, center: [
   attributionControl: { compact: true } });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 const setState = (id, state) => map.setFeatureState({ ...SRC, id }, state);
+const setStateFs = (id, state) => map.getSource("states") && map.setFeatureState({ source: "states", sourceLayer: "states", id }, state);
 
 /** County fill + outline layers (re-added whenever the basemap style changes). */
 function addCountyLayers() {
@@ -162,6 +169,19 @@ function addCountyLayers() {
       "line-width": ["interpolate", ["linear"], ["zoom"],
         3, ["case", ["boolean", ["feature-state", "selected"], false], 2.6, ["boolean", ["feature-state", "hover"], false], 1.6, 0.2],
         7, ["case", ["boolean", ["feature-state", "selected"], false], 3, ["boolean", ["feature-state", "hover"], false], 2, 0.8]],
+    } }, firstLabel);
+  // State borders: drawn above county lines so the country reads as states when zoomed out.
+  const statesUrl = new URL("data/states.pmtiles", window.location.href).href;
+  map.addSource("states", { type: "vector", url: `pmtiles://${statesUrl}`, promoteId: { states: "state_abbr" } });
+  const fs = (k) => ["boolean", ["feature-state", k], false];
+  map.addLayer({ id: "state-line", type: "line", source: "states", "source-layer": "states",
+    layout: { "line-join": "round" },
+    paint: {
+      "line-color": ["case", fs("selected"), p.selected, fs("hover"), p.hover, p.stateLine],
+      "line-opacity": ["case", fs("selected"), 1, fs("hover"), 1, 0.75],
+      "line-width": ["interpolate", ["linear"], ["zoom"],
+        3, ["case", fs("selected"), 3, fs("hover"), 2.2, 0.9],
+        8, ["case", fs("selected"), 4, fs("hover"), 3, 1.8]],
     } }, firstLabel);
   applyBasemap();
 }
@@ -213,16 +233,23 @@ map.on("style.load", () => {
   addCountyLayers();
   recompute();
   if (selectedId) setState(selectedId, { selected: true });
+  if (selectedState) setStateFs(selectedState, { selected: true });
 });
 
 map.once("load", async () => {
   // no-cache: re-check with the server each load, so new pipeline exports always show up.
-  const metrics = await fetch("data/metrics.json", { cache: "no-cache" }).then((r) => r.json());
+  const [metrics, states] = await Promise.all([
+    fetch("data/metrics.json", { cache: "no-cache" }).then((r) => r.json()),
+    // The state overview is optional: if states.json is missing, clicks just open counties.
+    fetch("data/states.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+  ]);
   counties = HS.prepareCounties(metrics.counties);
   for (const [g, c] of Object.entries(counties)) {
     names[g] = c.name;
     bboxes[g] = [[c.bbox[0], c.bbox[1]], [c.bbox[2], c.bbox[3]]];
+    (stateCounties[c.name.slice(-2)] ||= []).push(g);
   }
+  if (states) { stateData = states.states; rankStates(); }
   $("#data-note").textContent = `${fmtInt(Object.keys(counties).length)} counties · data built ${metrics.generated}.`;
   dataReady = true;
   addCountyLayers();
@@ -292,6 +319,7 @@ function recompute() {
   renderTopList();
   syncPresets();
   if (selectedId) renderDetails(selectedId);
+  if (selectedState) renderStateCard(selectedState);
 }
 
 /** Total view: match score of counties passing every must-have; color scale and "highlight top N". */
@@ -453,6 +481,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "/" && !typing) { e.preventDefault(); $("#search-text").focus(); }
   if (e.key === "Escape" && !typing) {
     if (selectedId) select(null);
+    else if (selectedState) selectState(null);
     else if (view) setView(null);
   }
 });
@@ -1045,6 +1074,204 @@ function renderTopList() {
   $$("li", list).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
 }
 
+// ---------- state overview ----------
+
+/**
+ * Facts that can make a state "stand out": each is ranked among the 48 states (DC is
+ * a city, so it would top or bottom most lists). [key, word for high, word for low, rest].
+ * The first word takes the ordinal: "2nd-highest home values", "3rd-most rural".
+ */
+const STATE_FACTS = [
+  ["pop_change_pct", "fastest", "slowest", "growth since 2020"],
+  ["density_per_sqmi", "most", "least", "crowded"],
+  ["pct_pop_rural", "most", "least", "rural (share of people)"],
+  ["home_value", "highest", "lowest", "home values"],
+  ["median_income", "highest", "lowest", "incomes"],
+  ["top_income_pct", "highest", null, "income tax"],
+  ["combined_sales_pct", "highest", null, "sales tax"],
+  ["property_tax_pct", "highest", "lowest", "property tax"],
+  ["farmland_value_acre", "priciest", "cheapest", "farmland"],
+  ["frost_free_days", "longest", "shortest", "growing season"],
+  ["precip_in", "wettest", "driest", ""],
+  ["ghi_annual", "sunniest", "cloudiest", ""],
+  ["median_age", "oldest", "youngest", "population"],
+  ["pct_bachelors", "most", "fewest", "college grads"],
+  ["violent_per_100k", "most", "least", "violent crime"],
+  ["rep_pct", "most", null, "Republican vote (2024)"],
+  ["dem_pct", "most", null, "Democratic vote (2024)"],
+];
+const STANDOUT_TOP = 3;   // a fact is a "stand out" if the state is in the top or bottom 3
+const PARTY = { R: "Republican", D: "Democratic", Split: "Split (no majority)", Nonpartisan: "Nonpartisan" };
+
+/** Rank every fact among the 48 states once, high to low (ties share a rank). */
+function rankStates() {
+  const sts = Object.keys(stateData).filter((s) => s !== "DC");
+  for (const [key] of STATE_FACTS) {
+    const vals = sts.map((s) => stateData[s][key]).filter((v) => v !== null);
+    stateRanks[key] = {};
+    for (const s of sts) {
+      const v = stateData[s][key];
+      if (v !== null) stateRanks[key][s] = { hi: 1 + vals.filter((x) => x > v).length, lo: 1 + vals.filter((x) => x < v).length };
+    }
+  }
+}
+
+/** 1 -> "1st", 2 -> "2nd", 11 -> "11th", 23 -> "23rd". */
+function ordinal(n) {
+  const last = n % 10, lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  return `${n}${last === 1 ? "st" : last === 2 ? "nd" : last === 3 ? "rd" : "th"}`;
+}
+const phrase = (rank, word, rest) => {
+  const w = rank === 1 ? word[0].toUpperCase() + word.slice(1) : `${ordinal(rank)}-${word}`;
+  return rest ? `${w} ${rest}` : w;
+};
+
+/** "Stands out for" chips: facts where the state is near the top or bottom of the 48. */
+function standouts(st) {
+  const d = stateData[st], out = [];
+  if (d.top_income_pct === 0) out.push({ r: 0, text: "No income tax on wages" });
+  if (d.state_sales_pct === 0) out.push({ r: 0, text: d.combined_sales_pct === 0 ? "No sales tax" : "No state sales tax" });
+  for (const [key, hiWord, loWord, rest] of STATE_FACTS) {
+    const rk = stateRanks[key]?.[st];
+    if (!rk) continue;
+    if (key === "top_income_pct" && d.top_income_pct === 0) continue;
+    if (key === "combined_sales_pct" && d.state_sales_pct === 0) continue;
+    if (rk.hi <= STANDOUT_TOP) out.push({ r: rk.hi, text: phrase(rk.hi, hiWord, rest) });
+    else if (loWord && rk.lo <= STANDOUT_TOP) out.push({ r: rk.lo, text: phrase(rk.lo, loWord, rest) });
+  }
+  return out.sort((a, b) => a.r - b.r).slice(0, 8);
+}
+
+/** "24th highest of 48" for a fact row (blank for DC). */
+function rankNote(key, st, hiWord = "highest") {
+  const rk = stateRanks[key]?.[st];
+  return rk ? `${ordinal(rk.hi)}-${hiWord} of 48` : "";
+}
+
+/** What a click on the map opens right now: "state" or "county". */
+function clickTarget() {
+  if (!stateData) return "county";
+  const mode = ui.clickMode || "auto";
+  if (mode !== "auto") return mode;
+  return map.getZoom() < STATE_ZOOM ? "state" : "county";
+}
+
+function updateClickMode() {
+  $$("#click-mode button").forEach((b) => b.classList.toggle("on", b.dataset.mode === (ui.clickMode || "auto")));
+  const now = $("#click-now");
+  if (now) now.textContent = clickTarget() === "state" ? "states" : "counties";
+}
+
+function clearState() {
+  if (selectedState) setStateFs(selectedState, { selected: false });
+  selectedState = null;
+}
+
+function selectState(st) {
+  if (selectedId) select(null);
+  clearState();
+  selectedState = st;
+  if (st) { setStateFs(st, { selected: true }); renderStateCard(st); } else $("#details").hidden = true;
+}
+
+/** Fly to a state at a zoom where clicks open counties again. */
+function exploreState(st) {
+  const b = stateData[st].bbox, box = [[b[0], b[1]], [b[2], b[3]]];
+  const pad = window.innerWidth > 820 ? { top: 60, bottom: 60, left: 60, right: 460 } : 30;
+  const fit = map.cameraForBounds(box, { padding: pad }).zoom;
+  map.flyTo({ center: [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], zoom: Math.max(fit, STATE_ZOOM + 0.1), padding: pad });
+}
+
+const fmtPop = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 1 : 2)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}k` : fmtInt(n);
+const fmtMoney = (n) => n === null ? "no data" : `$${fmtInt(Math.round(n))}`;
+const fmtRate = (n, d = 1) => n === null ? "no data" : `${n.toFixed(d)}%`;
+const fmtSigned = (n) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
+
+/** How the state does under the user's current settings (updates live). */
+function stateForYou(st) {
+  const gs = stateCounties[st] || [];
+  const pass = gs.filter((g) => results[g]?.passes && results[g].total !== null);
+  const best = pass.sort((a, b) => results[b].total - results[a].total).slice(0, 3);
+  const avg = pass.length ? pass.reduce((t, g) => t + results[g].total, 0) / pass.length : null;
+  const share = gs.length ? (100 * pass.length) / gs.length : 0;
+  return `<div class="insp-sec"><h3>For you</h3>
+    <div class="sf-big"><b>${fmtInt(pass.length)}</b> of ${fmtInt(gs.length)} counties match your must-haves</div>
+    <div class="sf-bar"><span style="width:${share}%"></span></div>
+    ${avg === null ? "" : `<p class="note">Average match score of those: <b>${Math.round(avg)}</b></p>`}
+    ${best.length ? `<ol class="sf-best">${best.map((g) => `<li data-geoid="${g}">${badge(results[g].total)}
+      <span>${esc(splitName(names[g])[0])}</span><span class="muted small">#${fmtInt(ranks[g])} in the U.S.</span></li>`).join("")}</ol>` : ""}
+  </div>`;
+}
+
+const stRow = (label, value, sub = "") => `<tr><td><div class="cn">${label}</div>${sub ? `<div class="cv">${sub}</div>` : ""}</td><td class="sv">${value}</td></tr>`;
+
+function renderStateCard(st) {
+  const d = stateData[st], el = $("#details");
+  const chips = standouts(st);
+  const rural = d.pct_pop_rural, ruralLand = d.pct_land_rural;
+  const vote = [["r", d.rep_pct, "R"], ["d", d.dem_pct, "D"], ["o", d.other_pct, "Other"]];
+  const water = [d.n_ocean && `${d.n_ocean} on the ocean`, d.n_great_lake && `${d.n_great_lake} on a Great Lake`,
+    d.n_lake && `${d.n_lake} with a large lake`, d.n_river && `${d.n_river} on a major river`].filter(Boolean);
+  const income = d.top_income_pct === 0 ? "None" : `${d.top_income_pct.toFixed(2)}% top rate`;
+  const legislature = d.senate ? `House ${d.house}, Senate ${d.senate}` : st === "NE" ? "One nonpartisan chamber" : `Council ${d.house}`;
+
+  el.innerHTML = `<div class="insp-head">
+      <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
+      <h2>${esc(d.name)}</h2><div class="state">State overview · ${fmtInt(d.n_counties)} ${d.n_counties === 1 ? "county" : "counties"}</div>
+      <div class="insp-actions"><button class="btn sm primary explore-btn">Explore its counties</button></div>
+    </div>
+    ${chips.length ? `<div class="insp-sec"><h3>Stands out for</h3><div class="chips">${chips.map((c) =>
+      `<span class="chip stand">${esc(c.text)}</span>`).join("")}</div>
+      ${st === "DC" ? "" : `<p class="note" style="margin:8px 0 0">Ranked among the 48 lower states.</p>`}</div>` : ""}
+    ${stateForYou(st)}
+    <div class="insp-sec"><h3>People and places</h3><table class="crit-table st-table">
+      ${stRow("Population", fmtPop(d.pop), `${fmtSigned(d.pop_change_pct)} since 2020 · ${rankNote("pop_change_pct", st, "fastest growth")}`)}
+      ${stRow("People per sq mi", fmtInt(Math.round(d.density_per_sqmi)), rankNote("density_per_sqmi", st, "most crowded"))}
+      </table>
+      <div class="ru"><div class="ru-row"><span>People</span><div class="ru-bar"><span class="u" style="width:${100 - rural}%"></span><span class="r" style="width:${rural}%"></span></div></div>
+        <div class="ru-row"><span>Land</span><div class="ru-bar"><span class="u" style="width:${100 - ruralLand}%"></span><span class="r" style="width:${ruralLand}%"></span></div></div>
+        <div class="ru-key"><span><i class="u"></i>Metro counties</span><span><i class="r"></i>Rural / small-town counties</span></div>
+        <p class="note" style="margin:4px 0 0">${Math.round(rural)}% of people and ${Math.round(ruralLand)}% of land are outside metro areas; ${Math.round(d.pct_pop_big_metro)}% live in a 1M+ metro and ${Math.round(d.pct_pop_near_city)}% within an hour's drive of a 100k city.</p></div>
+      <div class="cities"><div class="cn">Biggest cities</div><ol>${d.cities.map((c) => `<li><span>${esc(c.name)}</span><span>${fmtPop(c.pop)}</span></li>`).join("")}</ol></div>
+    </div>
+    <div class="insp-sec"><h3>Taxes and costs</h3><table class="crit-table st-table">
+      ${stRow("State income tax", income, d.income_note ? esc(d.income_note) : d.top_income_pct ? rankNote("top_income_pct", st) : "")}
+      ${stRow("Sales tax", fmtRate(d.combined_sales_pct, 2), `${fmtRate(d.state_sales_pct, 2)} state + ${fmtRate(d.avg_local_sales_pct, 2)} average local`)}
+      ${stRow("Property tax", fmtRate(d.property_tax_pct, 2), `of home value per year · ${rankNote("property_tax_pct", st)}`)}
+      ${stRow("Typical home value", fmtMoney(d.home_value), rankNote("home_value", st))}
+      ${stRow("Typical household income", fmtMoney(d.median_income), rankNote("median_income", st))}
+      ${stRow("Farmland per acre", fmtMoney(d.farmland_value_acre), rankNote("farmland_value_acre", st, "priciest"))}
+    </table></div>
+    <div class="insp-sec"><h3>Politics</h3>
+      <div class="cn small-label">2024 presidential vote</div>
+      <div class="vote">${vote.map(([c, v]) => `<span class="${c}" style="width:${v}%"></span>`).join("")}</div>
+      <div class="vote-key">${vote.map(([c, v, l]) => `<span><i class="${c}"></i>${l} ${v.toFixed(1)}%</span>`).join("")}</div>
+      <table class="crit-table st-table" style="margin-top:8px">
+        ${stRow(st === "DC" ? "Mayor" : "Governor", PARTY[d.governor] || d.governor)}
+        ${stRow("Legislature", legislature)}
+      </table>
+      <p class="note" style="margin:6px 0 0">Party control as of Oct 2026 (NCSL); winners of the Nov 2026 elections take office in January. Shown for context, never scored.</p>
+    </div>
+    <div class="insp-sec"><h3>Land and climate</h3><table class="crit-table st-table">
+      ${stRow("Growing season", `${Math.round(d.frost_free_days)} days`, `${Math.round(d.frost_free_min)} to ${Math.round(d.frost_free_max)} across counties`)}
+      ${stRow("Rain and snow", `${Math.round(d.precip_in)} in/yr`, `${Math.round(d.precip_min)} to ${Math.round(d.precip_max)} across counties · ${rankNote("precip_in", st, "wettest")}`)}
+      ${stRow("Sun", `${d.ghi_annual.toFixed(2)} kWh/m²/day`, rankNote("ghi_annual", st, "sunniest"))}
+      ${stRow("Water", water.length ? `${water.length} kinds` : "None major", water.length ? `Counties: ${water.join(", ")}` : "")}
+    </table></div>
+    <div class="insp-sec"><h3>Daily life</h3><table class="crit-table st-table">
+      ${stRow("Typical age", `${d.median_age.toFixed(1)}`, rankNote("median_age", st, "oldest"))}
+      ${stRow("Bachelor's degree", fmtRate(d.pct_bachelors), rankNote("pct_bachelors", st))}
+      ${stRow("Home broadband", fmtRate(d.pct_broadband), "")}
+      ${stRow("Violent crime", d.violent_per_100k === null ? "no data" : `${Math.round(d.violent_per_100k)} per 100k`, rankNote("violent_per_100k", st))}
+    </table>
+    <p class="note" style="margin:8px 0 0">County numbers combined: totals summed, shares and "typical" values averaged by population, climate by land area. Rural = USDA nonmetro counties. Taxes: Tax Foundation, Jan 2026. Vote: MIT Election Lab.</p></div>`;
+  $(".close", el).addEventListener("click", () => selectState(null));
+  $(".explore-btn", el).addEventListener("click", () => exploreState(st));
+  $$(".sf-best li", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
+  el.hidden = false;
+}
+
 // ---------- county inspector ----------
 
 function zoomTo(g) {
@@ -1065,6 +1292,7 @@ function satelliteView(g) {
 }
 
 function select(geoid) {
+  if (geoid && selectedState) clearState();
   if (selectedId && map.getSource("counties")) setState(selectedId, { selected: false });
   selectedId = geoid;
   if (geoid) setState(geoid, { selected: true });
@@ -1108,7 +1336,8 @@ function renderDetails(geoid) {
       <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
       <h2>${esc(cname)}</h2><div class="state">${esc(st)}</div>
       <div class="insp-actions"><button class="btn sm zoom-btn">Zoom to county</button>
-        <button class="btn sm sat-btn">Satellite view</button></div>
+        <button class="btn sm sat-btn">Satellite view</button>
+        ${stateData?.[st] ? `<button class="btn sm ghost state-btn">${esc(stateData[st].name)} overview</button>` : ""}</div>
       <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
     </div>
     ${whyHtml(r)}
@@ -1123,6 +1352,7 @@ function renderDetails(geoid) {
   $(".close", el).addEventListener("click", () => select(null));
   $(".zoom-btn", el).addEventListener("click", () => zoomTo(geoid));
   $(".sat-btn", el).addEventListener("click", () => satelliteView(geoid));
+  $(".state-btn", el)?.addEventListener("click", () => { select(null); selectState(st); });
   el.hidden = false;
 }
 
@@ -1265,15 +1495,23 @@ syncModeControls();
 
 function setUpMapInteraction() {
   const tooltip = $("#tooltip");
-  let hoveredId = null;
+  let hoveredId = null, hoveredSt = null;
+  // One hover handler for both targets: the county under the mouse tells us its state too.
+  const hover = (county, st) => {
+    if (hoveredId !== county) { if (hoveredId) setState(hoveredId, { hover: false }); if (county) setState(county, { hover: true }); hoveredId = county; }
+    if (hoveredSt !== st) { if (hoveredSt) setStateFs(hoveredSt, { hover: false }); if (st) setStateFs(st, { hover: true }); hoveredSt = st; }
+  };
   map.on("mousemove", "county-fill", (e) => {
-    const id = e.features[0].id;
-    if (hoveredId !== id) {
-      if (hoveredId !== null) setState(hoveredId, { hover: false });
-      hoveredId = id;
-      setState(id, { hover: true });
+    const id = e.features[0].id, st = names[id]?.slice(-2);
+    if (clickTarget() === "state") {
+      hover(null, st);
+      const n = (stateCounties[st] || []).filter((g) => results[g]?.passes).length;
+      tooltip.innerHTML = `<div class="name">${esc(stateData[st]?.name || st)}</div>
+        <div class="sub">${fmtInt(n)} of ${fmtInt(stateCounties[st]?.length || 0)} counties match · click for the overview</div>`;
+    } else {
+      hover(id, null);
+      tooltip.innerHTML = `<div class="name">${esc(names[id])}</div><div class="sub">${tooltipText(id)}</div>`;
     }
-    tooltip.innerHTML = `<div class="name">${esc(names[id])}</div><div class="sub">${tooltipText(id)}</div>`;
     const rect = map.getContainer().getBoundingClientRect();
     tooltip.style.left = `${rect.left + e.point.x + 14}px`;
     tooltip.style.top = `${rect.top + e.point.y + 14}px`;
@@ -1281,12 +1519,20 @@ function setUpMapInteraction() {
     map.getCanvas().style.cursor = "pointer";
   });
   map.on("mouseleave", "county-fill", () => {
-    if (hoveredId !== null) setState(hoveredId, { hover: false });
-    hoveredId = null;
+    hover(null, null);
     tooltip.hidden = true;
     map.getCanvas().style.cursor = "";
   });
-  map.on("click", "county-fill", (e) => select(e.features[0].id));
+  map.on("click", "county-fill", (e) => {
+    const id = e.features[0].id;
+    if (clickTarget() === "state") selectState(names[id].slice(-2)); else select(id);
+  });
+  map.on("zoomend", updateClickMode);
+  $$("#click-mode button").forEach((b) => b.addEventListener("click", () => {
+    ui.clickMode = b.dataset.mode; saveUi(); updateClickMode();
+  }));
+  $("#click-row").hidden = !stateData;
+  updateClickMode();
 }
 
 function tooltipText(id) {
