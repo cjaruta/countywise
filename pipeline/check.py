@@ -121,7 +121,8 @@ RANGES = {
     "pct_broadband": (20, 100, 0.01),
     "pm25": (0, 50, 0.03),
     "water_violation": (0, 1, 0.03),
-    "pct_pop_water_violation": (0, 100, 0.01),   # a few counties have no community water system (all wells)
+    "pct_pop_water_violation": (0, 100, 0.01),
+    "drive_min_hospital": (0, 240, 0.01),   # minutes; the most remote counties are 2-3 hours out   # a few counties have no community water system (all wells)
     "drought_pct": (0, 100, 0.001),   # DC has no Drought Monitor row
     # Crime: null where reporting agencies cover < 50% of the county. Loving County, TX
     # (pop. 52) has the top property rate.

@@ -369,7 +369,8 @@
           target = winter ? ["winter", 0] : /\bdew/.test(original) ? ["summer", 1] : ["summer", 0];
           if (!n.side) n.side = winter ? "min" : "max";
         }
-        else if (n.kind === "minutes") target = ids.includes("remote") ? ["remote", 0] : ["near_city", 0];
+        else if (n.kind === "minutes") target = ids.includes("healthcare") && /hospital|\ber\b|emergency/.test(original) ? ["healthcare", 1]
+          : ids.includes("remote") ? ["remote", 0] : ["near_city", 0];
         else if (n.kind === "inches") target = ["rain", 0];
         else if (n.kind === "days") target = ["growing", 0];
         else if (n.kind === "percent") {

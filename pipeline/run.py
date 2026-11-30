@@ -6,7 +6,7 @@ import time
 
 from pipeline import export, metrics
 from pipeline.db import get_engine
-from pipeline.sources import acs, bls, census, chr, drivetime, drought, epa, ers, fema, fbi, gridmet, homevalue, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
+from pipeline.sources import acs, bls, census, chr, drivetime, drought, epa, ers, fema, fbi, gridmet, homevalue, hospitals, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
 from pipeline.sql import run_sql_file
 from pipeline.states import CONUS_STATES, parse_states
 
@@ -31,7 +31,7 @@ def main() -> None:
                                   popest.download(), ers.download(), acs.download(),
                                   fema.download(), nass.download(), urban.download(),
                                   chr.download(), fbi.download(), water.download(),
-                                  statedata.download(), padus.download(), hud.download(), homevalue.download(), epa.download())),
+                                  statedata.download(), padus.download(), hud.download(), homevalue.download(), epa.download(), hospitals.download())),
         ("schema", lambda: [run_sql_file(engine, f) for f in ("schema.sql", "functions.sql", "income_tax.sql")]),
         ("load", lambda: census.load(engine, states)),
         ("precipitation", lambda: prism.load(engine, states)),
@@ -56,6 +56,7 @@ def main() -> None:
         ("terrain", lambda: terrain.load(engine, states)),
         ("publicland", lambda: padus.load(engine, states)),   # PAD-US 4.1 public land share
         ("drivetime", lambda: drivetime.load(engine, [CONUS_STATES[s] for s in states])),
+        ("hospitals", lambda: hospitals.load(engine)),   # drive minutes to the nearest ER hospital (ORS)
         ("metrics", lambda: metrics.build(engine)),
         # State card: outlines, cities, vote, hand-entered facts, county roll-ups.
         ("states", lambda: (statedata.load(engine), run_sql_file(engine, "state_facts.sql"),

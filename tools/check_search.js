@@ -86,6 +86,8 @@ const CASES = [
   ["at least 30% public land", (r) => r.req("public_land")?.min === 30],
   // Drinking water severity
   ["fewer than 5% water violations", (r) => r.req("water")?.max === 5],
+  // Hospital drive time
+  ["within 20 minutes of a hospital", (r) => r.req("healthcare", 1)?.max === 20 && !r.req("near_city")],
   ["minimal government", (r) => r.unmatched.join(" ").includes("government")],
   ["small town near Salt Lake City", (r) => r.weight("lake") === 0 && r.weight("remote") === 7 && r.unmatched.join(" ").includes("salt")],
   ["near Kansas City", (r) => r.states().length === 0],

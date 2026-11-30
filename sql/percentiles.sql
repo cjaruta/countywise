@@ -34,6 +34,7 @@ WITH long AS (
         ('fmr_2br', fmr_2br),
         ('home_value_now', home_value_now),
         ('pct_pop_water_violation', pct_pop_water_violation),
+        ('drive_min_hospital', drive_min_hospital),
         ('unemployment_bls', unemployment_bls),
         ('pct_public_land', pct_public_land),
         ('pct_public_open', pct_public_open),

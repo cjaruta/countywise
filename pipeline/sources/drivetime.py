@@ -157,15 +157,17 @@ def shortlist(engine: Engine, states_fips: list[str]):
     return {g: (x, y) for g, x, y in origins}, cands, towns
 
 
-def load_results() -> tuple[dict[str, dict], set[str]]:
+def load_results(results=None) -> tuple[dict[str, dict], set[str]]:
     """Counties already routed in earlier runs (resume support), and which were already retried.
 
-    Later lines win, so a retry line replaces the county's first result.
+    Later lines win, so a retry line replaces the county's first result. `results` defaults to
+    the towns-and-cities file; hospitals.py passes its own.
     """
+    results = results or RESULTS
     out, retried = {}, set()
-    if not RESULTS.exists():
+    if not results.exists():
         return out, retried
-    for line in RESULTS.read_text().splitlines():
+    for line in results.read_text().splitlines():
         if line.strip():
             rec = json.loads(line)
             out[rec["geoid"]] = rec["seconds"]
@@ -182,14 +184,14 @@ def all_unreachable(secs: dict) -> bool:
 
 def route_batches(client: OrsClient, geoids: list[str], starts: dict, snapped_t: dict,
                   cands: dict, done: dict, retry: bool | set = False, batch_size: int = BATCH,
-                  merge: bool = False) -> None:
+                  merge: bool = False, results=None) -> None:
     """Send matrix requests for `geoids` (up to batch_size per request) and append results.
 
     cands[g] = the towns to route county g to. merge=True adds the new times to the
     county's earlier ones (used when new size classes add destinations). retry = True
     marks every line as a retry; a set marks only those counties (keeps the flag on merge).
     """
-    with open(RESULTS, "a") as out:
+    with open(results or RESULTS, "a") as out:
         i = 0
         while i < len(geoids):
             # Grow the batch up to batch_size counties while staying under MAX_PAIRS.
