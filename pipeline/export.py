@@ -52,6 +52,7 @@ RAW = {
     "july_high_f": 1, "jan_low_f": 1, "july_dewpoint_f": 1, "unemployment_pct": 1, "median_rent": 0,
     "pct_public_land": 1, "pct_public_open": 1, "pct_federal_land": 1,
     "fmr_2br": 0, "unemployment_bls": 1,
+    "home_value_now": 0,
     "pct_lcc_1_3": 1, "pct_prime": 1, "pct_gentle_slope": 1, "relief_m": 1,
     "density_per_sqmi": 1, "rucc_2023": 0, "miles_to_town": 2, "pop_change_pct": 2,
     "home_value": 0, "farmland_value_acre": 0, "loss_rate_pct": 4, "small_farms_per_1k": 2,
@@ -70,6 +71,10 @@ SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_s
           "near_city_score", "internet_score", "healthcare_score", "property_tax_score", "air_score",
           "water_score", "drought_score", "age_score", "income_score", "education_score", "children_score",
           "crime_score"]
+
+
+# Where each county's current home value comes from.
+HOME_VALUE_SRC = {1: "Zillow ZHVI", 2: "ACS x FHFA county price growth", 3: "ACS x FHFA state price growth"}
 
 
 def city_label(name):
@@ -137,6 +142,7 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
             raw[k] = city_label(row[k])
         for k in ("ocean_name", "great_lake_name", "lake_name", "river_name"):
             raw[k] = _clean(row[k])
+        raw["home_value_src"] = HOME_VALUE_SRC.get(_clean(row["home_value_src"], 0))
         p = pct_by.loc[geoid].dropna().round(2).to_dict() if geoid in pct_by.index else {}
         i = info.loc[geoid]
         counties[geoid] = {

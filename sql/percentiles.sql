@@ -32,6 +32,7 @@ WITH long AS (
         -- Band metrics too, so users may switch them to "more/less is better".
         ('precip_in',           precip_in),
         ('fmr_2br', fmr_2br),
+        ('home_value_now', home_value_now),
         ('unemployment_bls', unemployment_bls),
         ('pct_public_land', pct_public_land),
         ('pct_public_open', pct_public_open),

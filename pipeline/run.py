@@ -6,7 +6,7 @@ import time
 
 from pipeline import export, metrics
 from pipeline.db import get_engine
-from pipeline.sources import acs, bls, census, chr, drivetime, drought, ers, fema, fbi, gridmet, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
+from pipeline.sources import acs, bls, census, chr, drivetime, drought, ers, fema, fbi, gridmet, homevalue, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
 from pipeline.sql import run_sql_file
 from pipeline.states import CONUS_STATES, parse_states
 
@@ -31,7 +31,7 @@ def main() -> None:
                                   popest.download(), ers.download(), acs.download(),
                                   fema.download(), nass.download(), urban.download(),
                                   chr.download(), fbi.download(), water.download(),
-                                  statedata.download(), padus.download(), hud.download())),
+                                  statedata.download(), padus.download(), hud.download(), homevalue.download())),
         ("schema", lambda: [run_sql_file(engine, f) for f in ("schema.sql", "functions.sql", "income_tax.sql")]),
         ("load", lambda: census.load(engine, states)),
         ("precipitation", lambda: prism.load(engine, states)),
@@ -42,6 +42,7 @@ def main() -> None:
         ("rucc", lambda: ers.load(engine)),
         ("acs", lambda: acs.load(engine)),
         ("hud", lambda: hud.load(engine)),   # HUD Fair Market Rents FY2026
+        ("homevalue", lambda: homevalue.load(engine)),   # Zillow ZHVI, else ACS x FHFA growth (after acs)
         ("bls", lambda: bls.load(engine)),   # BLS county unemployment 2025 (API; BLS_API_KEY in .env)
         ("hazards", lambda: fema.load(engine)),
         ("health", lambda: chr.load(engine)),

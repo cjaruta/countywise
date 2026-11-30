@@ -34,7 +34,8 @@ w AS (   -- weighted average helper columns
         count(*) FILTER (WHERE on_great_lake)           AS n_great_lake,
         count(*) FILTER (WHERE has_lake)                AS n_lake,
         count(*) FILTER (WHERE has_river)               AS n_river,
-        sum(home_value * pop_2025) / sum(pop_2025) FILTER (WHERE home_value IS NOT NULL)          AS home_value,
+        -- the current value (Zillow ZHVI, else ACS x FHFA growth), not the 2020-2024 ACS average
+        sum(home_value_now * pop_2025) / sum(pop_2025) FILTER (WHERE home_value_now IS NOT NULL)  AS home_value,
         sum(median_income * pop_2025) / sum(pop_2025) FILTER (WHERE median_income IS NOT NULL)    AS median_income,
         sum(median_age * pop_2025) / sum(pop_2025) FILTER (WHERE median_age IS NOT NULL)          AS median_age,
         sum(pct_bachelors * pop_2025) / sum(pop_2025) FILTER (WHERE pct_bachelors IS NOT NULL)    AS pct_bachelors,
