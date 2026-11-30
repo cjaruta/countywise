@@ -63,7 +63,14 @@ HS.THEMES = [
   { id: "people", label: "People", note: "off by default: personal preferences" },
 ];
 
-const DRIVE_SIZES = { drive_min_50k: "50k+", drive_min_100k: "100k+", drive_min_250k: "250k+" };
+// City sizes for "Near a city", by 2020 urban-area population. Tiers sit at natural gaps:
+// 50k small city, 100k city, 250k mid-size city, 400k regional hub (Boise, Spokane, Reno),
+// 1M major metro (cutoff 900k so Oklahoma City, Louisville, New Orleans count), 2M big metro
+// (Denver, Portland, St. Louis), 5M the nine largest (NYC, LA, Chicago, Dallas, Houston, ...).
+const DRIVE_SIZES = { drive_min_50k: "50k+", drive_min_100k: "100k+", drive_min_250k: "250k+", drive_min_400k: "400k+",
+  drive_min_1m: "1M+", drive_min_2m: "2M+", drive_min_5m: "5M+" };
+HS.CITY_TIERS = { drive_min_50k: "small city", drive_min_100k: "city", drive_min_250k: "mid-size city",
+  drive_min_400k: "regional hub", drive_min_1m: "major metro", drive_min_2m: "big metro", drive_min_5m: "largest metros" };
 
 // Regions as explicit state lists (CONUS + DC), shown in the app so they can be checked and edited.
 // Colloquial regions overlap on purpose ("South" contains "Gulf Coast")..
@@ -84,6 +91,11 @@ HS.REGIONS = {
   great_plains:  { label: "Great Plains", states: ["ND", "SD", "NE", "KS", "OK"] },
   mountain_west: { label: "Mountain West", states: ["MT", "ID", "WY", "CO", "UT", "NV", "AZ", "NM"] },
   southwest:     { label: "Southwest", states: ["AZ", "NM", "NV", "TX", "OK"] },
+  // Search-only names: whole states standing in for cultural regions.
+  west:          { label: "The West", states: ["WA", "OR", "CA", "ID", "NV", "MT", "WY", "UT", "CO", "AZ", "NM"] },
+  ozarks:        { label: "Ozarks", states: ["AR", "MO", "OK"] },
+  appalachia:    { label: "Appalachia (core states)", states: ["PA", "OH", "WV", "KY", "TN", "VA", "NC"] },
+  deep_south:    { label: "Deep South", states: ["LA", "MS", "AL", "GA", "SC"] },
 };
 
 /** Counties carry their state in the name ("Sevier County, TN"); expose it as raw.state for the Location filter. */
@@ -207,12 +219,13 @@ HS.DEFAULT_CRITERIA = [
         reqDefault: { min: 10 } },
     ] },
   { id: "near_city", label: "Near a city", theme: "access", weight: 4,
-    help: "Typical drive from where the county's people live to the nearest city of the size you pick. Closer is better: full marks within 20 min, 40 at an hour, none past 2 hours. OpenStreetMap roads, no traffic; rural drive times tend to run long.",
+    help: "Typical drive from where the county's people live to the nearest city of the size you pick: 50k+ small city, 100k+ city, 250k+ mid-size city, 400k+ regional hub (Boise, Spokane), 1M+ major metro (includes Oklahoma City, Louisville, New Orleans, just under 1M), 2M+ big metro (Denver, Portland), 5M+ the nine largest (New York, LA, Chicago, Dallas, Houston, Miami, Philadelphia, DC, Atlanta). Sizes are Census 2020 urban areas. Closer is better: full marks within 20 min, 40 at an hour, none past 2 hours. OpenStreetMap roads, no traffic; rural drive times tend to run long.",
     parts: [
       { metric: "drive_min_100k", label: "Drive to a city", unit: "min", digits: 0, mode: "band", mix: 1, ramp: "distance",
         sizeOptions: DRIVE_SIZES, curve: [[0, 100], [20, 100], [30, 85], [60, 40], [90, 10], [120, 0]], reqDefault: { max: 60 } },
     ],
-    extra: [{ field: "city_50k", label: "Nearest 50k+" }, { field: "city_100k", label: "Nearest 100k+" }, { field: "city_250k", label: "Nearest 250k+" }] },
+    extra: [{ field: "city_50k", label: "Nearest 50k+" }, { field: "city_100k", label: "Nearest 100k+" }, { field: "city_250k", label: "Nearest 250k+" },
+      { field: "city_1m", label: "Nearest 1M+" }] },
   { id: "internet", label: "Internet access", theme: "access", weight: 4,
     help: "Share of households with a broadband subscription (County Health Rankings 2025, from ACS).",
     parts: [{ metric: "pct_broadband", label: "Households with broadband", unit: "%", digits: 0, mode: "higher", mix: 1, ramp: "net",

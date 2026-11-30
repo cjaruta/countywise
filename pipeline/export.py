@@ -59,6 +59,7 @@ RAW = {
     "primary_care_per_100k": 1, "pct_broadband": 1, "pm25": 1, "drought_pct": 2,
     "violent_per_100k": 0, "property_per_100k": 0, "crime_coverage_pct": 0,
     "drive_min_10k": 2, "drive_min_50k": 2, "drive_min_100k": 2, "drive_min_250k": 2,
+    "drive_min_400k": 2, "drive_min_1m": 2, "drive_min_2m": 2, "drive_min_5m": 2,
     "pct_water": 2,
 }
 SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
@@ -66,6 +67,17 @@ SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_s
           "near_city_score", "internet_score", "healthcare_score", "property_tax_score", "air_score",
           "water_score", "drought_score", "age_score", "income_score", "education_score", "children_score",
           "crime_score"]
+
+
+def city_label(name):
+    """Census urban-area name -> the name people use: "Los Angeles--Long Beach--Anaheim, CA"
+    -> "Los Angeles, CA"; "Nashville-Davidson, TN" -> "Nashville, TN"; "Boise City, ID" -> "Boise, ID"."""
+    name = _clean(name)
+    if not name or ", " not in name:
+        return name
+    from pipeline.sources.statedata import clean_place
+    places, states = name.rsplit(", ", 1)
+    return f"{clean_place(places.split('--')[0])}, {states.split('--')[0]}"
 
 
 def _clean(v, digits=None):
@@ -118,8 +130,9 @@ def write_metrics(engine: Engine, fips: list[str], states: list[str]) -> None:
         raw["water_violation"] = None if pd.isna(row["water_violation"]) else bool(row["water_violation"] > 0)
         for k in ("on_ocean", "on_great_lake", "has_lake", "has_river"):   # water yes/no
             raw[k] = None if pd.isna(row[k]) else bool(row[k])
-        for k in ("city_10k", "city_50k", "city_100k", "city_250k",
-                  "ocean_name", "great_lake_name", "lake_name", "river_name"):
+        for k in ("city_10k", "city_50k", "city_100k", "city_250k", "city_400k", "city_1m", "city_2m", "city_5m"):
+            raw[k] = city_label(row[k])
+        for k in ("ocean_name", "great_lake_name", "lake_name", "river_name"):
             raw[k] = _clean(row[k])
         p = pct_by.loc[geoid].dropna().round(2).to_dict() if geoid in pct_by.index else {}
         i = info.loc[geoid]

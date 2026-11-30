@@ -1444,7 +1444,10 @@ function renderDetails(geoid) {
   const rowsFor = (list) => list.map((c) => {
     const s = r.subs[c.id];
     const vals = c.parts.map((p) => fmtValue(p, county.raw[p.metric])).join(" · ");
-    const extra = (c.extra || []).map((x) => county.raw[x.field]).filter((x) => x !== null && x !== undefined).join(" · ");
+    // Drive to a city: name the nearest city of the size picked ("to Knoxville, TN"), not every size's city.
+    const sized = c.parts.find((p) => p.sizeOptions);
+    const extra = sized ? (county.raw[sized.metric.replace("drive_min_", "city_")] ? `to ${county.raw[sized.metric.replace("drive_min_", "city_")]}` : "")
+      : (c.extra || []).map((x) => county.raw[x.field]).filter((x) => x !== null && x !== undefined).join(" · ");
     const [bg] = scoreColors(s);
     return `<tr class="${HS.isPreferred(c) ? "" : "off"}"><td><div class="cn">${esc(c.label)}</div><div class="cv">${esc(vals)}${extra ? ` · ${esc(extra)}` : ""}</div></td>
       <td class="sc"><span class="mini-bar"><span style="width:${s === null ? 0 : s}%;background:${bg}"></span></span><b>${s === null ? "–" : Math.round(s)}</b></td></tr>`;
@@ -1538,7 +1541,7 @@ function renderUnderstood() {
     ${chips.length ? `<div class="chips">${chips.map((c, i) => `<span class="chip ${/must-have/.test(c.text) ? "must" : ""}" title="From &quot;${esc(c.phrase)}&quot;">
         ${esc(chipText(c.text))}
         <button type="button" class="cx" data-i="${i}" aria-label="Undo this">${ICON.x}</button></span>`).join("")}</div>`
-      : `<div class="miss">Try words like sunny, good soil, cheap, low property tax, rural, near a city, on a lake, low crime, East Coast, Tennessee, under $250k, within 45 minutes.</div>`}
+      : `<div class="miss">Try words like sunny, good soil, cheap, low property tax, rural, near a major city, on a lake, low crime, East Coast, Tennessee, under $250k, within 45 minutes.</div>`}
     ${lastQuery.unmatched.length ? `<div class="miss">Didn't catch: ${lastQuery.unmatched.map((u) => `"${esc(u)}"`).join(", ")}</div>` : ""}
   </div>`;
   $$(".cx", el).forEach((b) => b.addEventListener("click", () => {

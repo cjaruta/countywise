@@ -68,6 +68,7 @@ INSERT INTO county_metrics (
     property_tax_pct, median_age, median_income, pct_bachelors, pct_with_children, pct_white, pct_black, pct_hispanic, pct_asian, pct_native, primary_care_per_100k, pct_broadband, pm25, water_violation, drought_pct,
     violent_per_100k, property_per_100k, crime_coverage_pct,
     drive_min_10k, drive_min_50k, drive_min_100k, drive_min_250k, city_10k, city_50k, city_100k, city_250k,
+    drive_min_400k, drive_min_1m, drive_min_2m, drive_min_5m, city_400k, city_1m, city_2m, city_5m,
     pct_water, on_ocean, on_great_lake, has_lake, has_river, ocean_name, great_lake_name, lake_name, river_name)
 SELECT c.geoid,
        ST_Area(ST_Transform(c.geom, 5070)) / 2589988.11,
@@ -86,6 +87,7 @@ SELECT c.geoid,
        r.property_tax_pct, r.median_age, r.median_income, r.pct_bachelors, r.pct_with_children, r.pct_white, r.pct_black, r.pct_hispanic, r.pct_asian, r.pct_native, r.primary_care_per_100k, r.pct_broadband, r.pm25, r.water_violation, r.drought_pct,
        r.violent_per_100k, r.property_per_100k, r.crime_coverage_pct,
        d10.minutes, d50.minutes, d100.minutes, d250.minutes, d10.town_name, d50.town_name, d100.town_name, d250.town_name,
+       d400.minutes, d1m.minutes, d2m.minutes, d5m.minutes, d400.town_name, d1m.town_name, d2m.town_name, d5m.town_name,
        -- Water: AWATER includes bays and the county's share of the Great Lakes/ocean inside its legal line.
        100.0 * c.awater_m2 / NULLIF(c.aland_m2 + c.awater_m2, 0),
        w.ocean_name IS NOT NULL, w.great_lake_name IS NOT NULL, w.lake_name IS NOT NULL, w.river_name IS NOT NULL,
@@ -97,6 +99,10 @@ LEFT JOIN county_drive d10  ON d10.geoid  = c.geoid AND d10.size_class  = '10k'
 LEFT JOIN county_drive d50  ON d50.geoid  = c.geoid AND d50.size_class  = '50k'
 LEFT JOIN county_drive d100 ON d100.geoid = c.geoid AND d100.size_class = '100k'
 LEFT JOIN county_drive d250 ON d250.geoid = c.geoid AND d250.size_class = '250k'
+LEFT JOIN county_drive d400 ON d400.geoid = c.geoid AND d400.size_class = '400k'   -- bigger cities
+LEFT JOIN county_drive d1m  ON d1m.geoid  = c.geoid AND d1m.size_class  = '1m'     -- 900k+ (major metros)
+LEFT JOIN county_drive d2m  ON d2m.geoid  = c.geoid AND d2m.size_class  = '2m'
+LEFT JOIN county_drive d5m  ON d5m.geoid  = c.geoid AND d5m.size_class  = '5m'
 
 LEFT JOIN county_remoteness t ON t.geoid = c.geoid
 LEFT JOIN county_water w ON w.geoid = c.geoid

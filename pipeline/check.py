@@ -124,7 +124,8 @@ RANGES = {
 }
 # Drive times arrive from OpenRouteService over one or more days; check them
 # only once any exist (see check_drive).
-DRIVE = ["drive_min_10k", "drive_min_50k", "drive_min_100k", "drive_min_250k"]
+DRIVE = ["drive_min_10k", "drive_min_50k", "drive_min_100k", "drive_min_250k",
+         "drive_min_400k", "drive_min_1m", "drive_min_2m", "drive_min_5m"]
 SCORES = ["solar_score", "growing_score", "rain_score", "soil_score", "terrain_score", "rural_score",
           "remote_score", "migration_score", "cost_score", "hazard_score", "community_score", "tax_score"]
 NEW_SCORES = ["internet_score", "healthcare_score", "property_tax_score", "air_score", "water_score",
@@ -160,10 +161,16 @@ def check_drive(conn) -> None:
     if not n:
         print("[skip] no drive times yet (run the drivetime stage; ORS quota allows ~1 country per day)")
         return
-    lo, hi = conn.execute(text("SELECT min(minutes), max(minutes) FROM county_drive")).one()
-    ok(0 <= lo and hi <= 900, f"drive minutes within 0-900 ({lo:.0f} to {hi:.0f}, {n} rows)")
+    small = "size_class IN ('10k', '50k', '100k', '250k')"
+    lo, hi = conn.execute(text(f"SELECT min(minutes), max(minutes) FROM county_drive WHERE {small}")).one()
+    ok(0 <= lo and hi <= 900, f"drive minutes to towns and cities within 0-900 ({lo:.0f} to {hi:.0f})")
+    # Big metros can be a day's drive away (northern Montana to the nearest 5M+ metro is ~23 h).
+    lo, hi, nbig = conn.execute(text(f"SELECT min(minutes), max(minutes), count(*) FROM county_drive WHERE NOT {small}")).one()
+    ok(nbig > 0 and 0 <= lo and hi <= 1800, f"drive minutes to 400k+ to 5M+ metros within 0-1800 ({lo:.0f} to {hi:.0f}, {nbig} rows)")
     bad = scalar(conn, """SELECT count(*) FROM county_metrics
-        WHERE drive_min_250k < drive_min_100k - 0.01 OR drive_min_100k < drive_min_50k - 0.01
+        WHERE drive_min_5m < drive_min_2m - 0.01 OR drive_min_2m < drive_min_1m - 0.01
+           OR drive_min_1m < drive_min_400k - 0.01 OR drive_min_400k < drive_min_250k - 0.01
+           OR drive_min_250k < drive_min_100k - 0.01 OR drive_min_100k < drive_min_50k - 0.01
            OR drive_min_50k < drive_min_10k - 0.01""")
     ok(bad == 0, f"nearest bigger city is never closer than a smaller one ({bad} violations)")
 

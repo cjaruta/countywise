@@ -5,8 +5,9 @@ not free or public). Caden's rules for the free ORS account (500 matrix
 requests/day, 40/minute), all enforced here:
 
 1. Use the Matrix V2 endpoint, not Directions.
-2. Shortlist first: for each county, PostGIS picks the ~5 nearest urban areas
-   of each size class (10k, 50k, 100k, 250k+) by straight-line distance.
+2. Shortlist first: for each county, PostGIS picks the nearest urban areas of
+   each size class by straight-line distance (5 per class; 3 per class was tried
+   for the big cities and missed Nashville for East Tennessee).
 3. Batch ~10 counties per matrix request, well under 3,500 source x destination pairs.
 4. Throttle under 40 requests/minute.
 5. Stop cleanly at the daily quota (we stop at DAILY_BUDGET, below 500, as a
@@ -38,9 +39,15 @@ BASE = "https://api.heigit.org/openrouteservice/v2"  # moved from api.openroutes
 CACHE = RAW_DIR / "ors"
 RESULTS = CACHE / "matrix_results.jsonl"   # one line per county: {"geoid", "seconds": {uace: s|null}}
 USAGE = CACHE / "usage.json"               # {"YYYY-MM-DD": {"matrix": n, "snap": n}}
-SIZES = {"10k": 10_000, "50k": 50_000, "100k": 100_000, "250k": 250_000}
-PER_SIZE = 5             # candidates per size class
-BATCH = 10               # counties per matrix request
+# City-size classes. The big-city thresholds sit at natural gaps in the 2020
+# urban-area list: 400k+ regional hubs (Boise, Spokane, Reno, Madison), "1m" = 900k+
+# so Oklahoma City, Louisville, New Orleans and Buffalo (just under 1M) count as major
+# metros, 2M+ big metros (Denver, Portland, St. Louis), 5M+ the nine largest.
+SIZES = {"10k": 10_000, "50k": 50_000, "100k": 100_000, "250k": 250_000,
+         "400k": 400_000, "1m": 900_000, "2m": 2_000_000, "5m": 5_000_000}
+PER_SIZE = {}   # candidates per size class where it differs from the default of 5
+BATCH = 10               # counties per matrix request (first-time routing)
+EXTEND_BATCH = 50        # counties per request when only adding new destinations (nearby counties share them)
 MAX_PAIRS = 3500         # ORS limit per matrix request
 MIN_INTERVAL = 1.6       # seconds between requests (37.5/minute)
 DAILY_BUDGET = 480       # stop before ORS's 500/day, leaving a margin
@@ -143,7 +150,7 @@ def shortlist(engine: Engine, states_fips: list[str]):
                     WHERE pop >= :minpop
                     ORDER BY pt <-> COALESCE(pc.geom, ST_PointOnSurface(c.geom))
                     LIMIT :k) t
-                WHERE c.statefp = ANY(:f)"""), {"minpop": minpop, "k": PER_SIZE, "f": states_fips}).all()
+                WHERE c.statefp = ANY(:f)"""), {"minpop": minpop, "k": PER_SIZE.get(size, 5), "f": states_fips}).all()
             for geoid, uace in rows:
                 cands.setdefault(geoid, set()).add(uace)
         towns = {u: (x, y) for u, x, y in conn.execute(text("SELECT uace, ST_X(pt), ST_Y(pt) FROM town_points"))}
@@ -174,14 +181,20 @@ def all_unreachable(secs: dict) -> bool:
 
 
 def route_batches(client: OrsClient, geoids: list[str], starts: dict, snapped_t: dict,
-                  cands: dict, done: dict, retry: bool = False) -> None:
-    """Send matrix requests for `geoids` (about BATCH per request) and append results."""
+                  cands: dict, done: dict, retry: bool | set = False, batch_size: int = BATCH,
+                  merge: bool = False) -> None:
+    """Send matrix requests for `geoids` (up to batch_size per request) and append results.
+
+    cands[g] = the towns to route county g to. merge=True adds the new times to the
+    county's earlier ones (used when new size classes add destinations). retry = True
+    marks every line as a retry; a set marks only those counties (keeps the flag on merge).
+    """
     with open(RESULTS, "a") as out:
         i = 0
         while i < len(geoids):
-            # Grow the batch up to BATCH counties while staying under MAX_PAIRS.
+            # Grow the batch up to batch_size counties while staying under MAX_PAIRS.
             batch, dests = [], []
-            while i < len(geoids) and len(batch) < BATCH:
+            while i < len(geoids) and len(batch) < batch_size:
                 g = geoids[i]
                 new = sorted(set(dests) | cands[g])
                 if batch and (len(batch) + 1) * len(new) > MAX_PAIRS:
@@ -193,9 +206,11 @@ def route_batches(client: OrsClient, geoids: list[str], starts: dict, snapped_t:
             resp = client.post("matrix", f"{BASE}/matrix/driving-car/json", body)
             for row, g in enumerate(batch):
                 secs = {u: resp["durations"][row][col] for col, u in enumerate(dests) if u in cands[g]}
+                if merge:
+                    secs = {**done[g], **secs}
                 done[g] = secs
                 rec = {"geoid": g, "seconds": secs}
-                if retry:
+                if retry is True or (isinstance(retry, set) and g in retry):
                     rec["retry"] = True
                 out.write(json.dumps(rec) + "\n")
             out.flush()
@@ -213,14 +228,17 @@ def route(engine: Engine, states_fips: list[str]) -> dict[str, dict]:
     origins, cands, towns = shortlist(engine, states_fips)
     todo = [g for g in origins if g not in done]
     stuck = [g for g in origins if g in done and g not in retried and all_unreachable(done[g])]
-    if not todo and not stuck:
+    # Counties routed before a size class was added: route only their new destinations.
+    extend = {g: cands[g] - set(done[g]) for g in origins if g in done and cands[g] - set(done[g])}
+    if not todo and not stuck and not extend:
         log.info("Drive times: all %d counties already routed (0 requests)", len(origins))
         return done
     client = OrsClient()
-    log.info("Drive times: %d counties to route, %d to retry, %d cached; today's matrix requests so far: %d",
-             len(todo), len(stuck), len(done), client.usage[client.today]["matrix"])
+    log.info("Drive times: %d counties to route, %d to retry, %d to extend with new city sizes, %d cached; "
+             "today's matrix requests so far: %d",
+             len(todo), len(stuck), len(extend), len(done), client.usage[client.today]["matrix"])
     try:
-        needed = sorted({u for g in todo + stuck for u in cands[g]})
+        needed = sorted({u for g in todo + stuck for u in cands[g]} | {u for us in extend.values() for u in us})
         snapped_t = snap(client, "towns", {u: towns[u] for u in needed})
         if todo:
             snapped_o = snap(client, "origins", {g: origins[g] for g in todo})
@@ -231,6 +249,15 @@ def route(engine: Engine, states_fips: list[str]) -> dict[str, dict]:
             route_batches(client, stuck, {g: list(origins[g]) for g in stuck}, snapped_t, cands, done, retry=True)
             still = [g for g in stuck if all_unreachable(done[g])]
             log.info("  retry fixed %d of %d; still unroutable: %s", len(stuck) - len(still), len(stuck), still or "none")
+        if extend:
+            # Same start points as the first routing: unsnapped for counties that needed the retry.
+            gs = sorted(extend)
+            snapped_o = snap(client, "origins", {g: origins[g] for g in gs})
+            starts = {g: list(origins[g]) if g in retried else snapped_o[g] for g in gs}
+            log.info("Extending %d counties with %d new county-to-city pairs (%d counties per request)",
+                     len(gs), sum(len(v) for v in extend.values()), EXTEND_BATCH)
+            route_batches(client, gs, starts, snapped_t, extend, done, retry=retried,
+                          batch_size=EXTEND_BATCH, merge=True)
     except QuotaReached as exc:
         log.warning("Stopping cleanly: %s. %d of %d counties routed; run again tomorrow to finish.",
                     exc, len([g for g in origins if g in done]), len(origins))

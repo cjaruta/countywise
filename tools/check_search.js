@@ -28,7 +28,7 @@ const CASES = [
     r.states().length === 17 && r.weight("near_city") === 10 && r.req("near_city")?.max === 60 &&
     r.weight("solar") === 10 && r.req("solar")?.min === 2.4 && r.req("property_tax")?.max === 1],
   ["within an hour of a major city, median house under $300k", (r) =>
-    r.req("near_city")?.max === 60 && r.metric("near_city") === "drive_min_250k" && r.req("cost", 0)?.max === 300000],
+    r.req("near_city")?.max === 60 && r.metric("near_city") === "drive_min_1m" && r.req("cost", 0)?.max === 300000],
   ["homes under 250k", (r) => r.req("cost", 0)?.max === 250000],
   ["farmland under $4,000 an acre", (r) => r.req("cost", 1)?.max === 4000 && !r.req("cost", 0)],
   ["at least 40 inches of rain and 180 frost-free days", (r) => r.req("rain")?.min === 40 && r.req("growing")?.min === 180],
@@ -64,7 +64,18 @@ const CASES = [
   ["young families with good schools", (r) => r.weight("children") === 8 && r.unmatched.length === 0],
   ["important to have doctors nearby", (r) => r.weight("healthcare") === 8],
   ["peace and quiet, no hurricanes", (r) => r.weight("rural") === 7 && r.weight("hazard") === 7],
-  ["close to an airport", (r) => r.unmatched.join(" ").includes("airport")],
+  ["close to an airport", (r) => r.weight("near_city") === 7 && r.unmatched.length === 0],   // airports are in cities
+  // Not scored, so reported rather than guessed
+  ["somewhere conservative", (r) => r.unmatched.join(" ").includes("conservative")],
+  ["four seasons", (r) => r.unmatched.join(" ").includes("seasons")],
+  ["dry climate", (r) => r.unmatched.join(" ").includes("dry")],          // rain is scored as an ideal range, not "drier is better"
+  ["mild summers", (r) => r.unmatched.join(" ").includes("summers")],     // no summer-heat measure yet
+  ["minimal government", (r) => r.unmatched.join(" ").includes("government")],
+  ["small town near Salt Lake City", (r) => r.weight("lake") === 0 && r.weight("remote") === 7 && r.unmatched.join(" ").includes("salt")],
+  ["near Kansas City", (r) => r.states().length === 0],
+  ["within 2 hours of a big metro, a Boise-sized city nearby", (r) => r.metric("near_city") === "drive_min_1m" && r.req("near_city")?.max === 120],
+  ["a Denver-sized city within an hour", (r) => r.metric("near_city") === "drive_min_2m" && r.req("near_city")?.max === 60],
+  ["house under $500k near a city of 500k", (r) => r.req("cost", 0)?.max === 500000 && r.metric("near_city") === "drive_min_400k"],
   // Water
   ["on the coast", (r) => r.weight("coast") === 7 && r.states().length === 0],
   ["beach house in Florida", (r) => r.weight("coast") === 7 && r.states().join() === "FL"],
@@ -83,6 +94,30 @@ for (const [text, ok] of CASES) {
   if (!pass) failed++;
   console.log(`${pass ? "[ok]" : "[FAIL]"} search: "${text}"`);
 }
+
+// The realistic bank: share of sentences understood completely (every expectation
+// holds and no word is left over). Misses are listed so they can be taught next.
+const BANK = require("./search_bank.js");
+const BANK_MIN = 0.95;
+const defaults = Object.fromEntries(HS.defaultSettings().criteria.map((c) => [c.id, c.weight]));
+function bankMiss(text, expect) {
+  const r = run(text), why = [];
+  for (const e of expect.split(/\s+/).filter(Boolean)) {
+    if (e.startsWith("size:")) { if (r.metric("near_city") !== `drive_min_${e.slice(5)}`) why.push(`size ${r.metric("near_city").slice(10)} not ${e.slice(5)}`); }
+    else if (e.startsWith("st:")) { if (r.states().join() !== e.slice(3)) why.push(`states ${r.states().join() || "none"}`); }
+    else if (e.startsWith("st#")) { if (r.states().length !== Number(e.slice(3))) why.push(`${r.states().length} states`); }
+    else if (e.startsWith("-")) { if (r.weight(e.slice(1)) !== 0) why.push(`${e.slice(1)} not off`); }
+    else if (r.weight(e) === defaults[e] && !r.req(e) && !r.req(e, 1)) why.push(`${e} not set`);
+  }
+  if (r.unmatched.length) why.push(`didn't catch "${r.unmatched.join(" / ")}"`);
+  return why;
+}
+const misses = BANK.map(([text, expect]) => [text, bankMiss(text, expect)]).filter(([, why]) => why.length);
+const rate = 1 - misses.length / BANK.length;
+for (const [text, why] of misses) console.log(`[miss] "${text}": ${why.join("; ")}`);
+const bankOk = rate >= BANK_MIN;
+console.log(`${bankOk ? "[ok]" : "[FAIL]"} search bank: ${BANK.length - misses.length} of ${BANK.length} understood (${(rate * 100).toFixed(1)}%, need ${BANK_MIN * 100}%)`);
+if (!bankOk) failed++;
 if (failed) {
   console.log(`${failed} search check(s) failed.`);
   process.exit(1);

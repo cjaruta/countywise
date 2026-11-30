@@ -81,10 +81,18 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_10k double precisi
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_50k double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_100k double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_250k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_400k double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_1m double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_2m double precision;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS drive_min_5m double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_10k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_50k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_100k text;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_250k text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_400k text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_1m text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_2m text;
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS city_5m text;
 -- Water & landscape (sql/water.sql)
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_water double precision;   -- Census AWATER share of total area
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS on_ocean boolean;
@@ -164,7 +172,7 @@ CREATE TABLE IF NOT EXISTS county_pct (
 -- area of each size class, from OpenRouteService (pipeline/sources/drivetime.py).
 CREATE TABLE IF NOT EXISTS county_drive (
     geoid       char(5) NOT NULL REFERENCES counties (geoid),
-    size_class  text    NOT NULL,          -- '10k', '50k', '100k', '250k'
+    size_class  text    NOT NULL,          -- '10k', '50k', '100k', '250k', '400k', '1m' (900k+), '2m', '5m'
     minutes     double precision NOT NULL,
     town_name   text,
     PRIMARY KEY (geoid, size_class)

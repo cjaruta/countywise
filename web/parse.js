@@ -35,45 +35,57 @@
     // Water. Region names ("East Coast", "Gulf Coast") are matched and blanked before this list.
     ["great_lake", /great lakes?( shore(line)?| coast)?|lake (michigan|superior|huron|erie|ontario)( shore(line)?)?/],
     ["coast", /\bcoast(al|line)?\b|\bbeach(es|front|y)?\b|\bocean(front|side|s)?\b|\bsea(side|shore|coast)?\b|\bshore(line)?\b|salt ?water|\bbay\b/],
-    ["lake", /\blakes?\b|lake(front|side|shore)|reservoirs?/],
-    ["river", /\brivers?\b|river(front|side)/],
-    ["water_area", /waterfront|water ?front|near (the |some )?water|on the water|lots of water|boat(s|ing)?|fishing|kayak\w*|canoe\w*|water ?sports?|swimming/],
+    ["lake", /\blakes?\b|lake(front|side|shore)|reservoirs?|\bponds?\b/],
+    ["river", /\brivers?\b|river(front|side)|\bcreeks?\b|\bstreams?\b|\bbrooks?\b|\bsprings?\b|running water|year[- ]round water/],
+    ["water_area", /waterfront|water ?front|near (the |some )?water|on the water|lots of water|boat(s|ing)?|fishing|\bfish\b|kayak\w*|canoe\w*|water ?sports?|swimming|paddl\w*/],
     ["property_tax", /property tax(es)?( rates?| bills?)?|real estate tax(es)?|millage( rates?)?|tax(es)? on (homes?|property|land)/],
     ["tax", /(state )?income tax(es)?|no state tax(es)?|tax[- ]free states?|no income tax|state tax(es)?/],
-    ["taxes", /\b(low|lower|lowest|no|cheap|minimal) tax(es)?\b|\btax(es)?\b|tax burden|tax friendly/],
-    ["internet", /internet|broadband|wi-?fi|fiber|fibre|high[- ]speed|starlink|cell(ular|phone)? (service|signal|coverage|reception)|phone (service|signal)|work (from|at) home|remote work(ing|er|ers)?|telework\w*|telecommut\w*|connectivity|stay(ing)? connected|online|streaming|zoom calls?/],
-    ["community", /homestead(ing|er)?s? community|small farms|farming community|farm community|agricultural community|rural community|like[- ]minded( people| neighbors| folks)?|other homesteaders|farmers'? markets?|amish|mennonite|co-?ops?|neighbors who farm|self[- ]sufficient neighbors/],
+    ["taxes", /tax[- ]friendly|tax burden|tax havens?|\b(low|lower|lowest|no|cheap|minimal) tax(es)?\b|\btax(es|ed|ing)?\b|\bpaying taxes\b/],
+    ["internet", /internet|broadband|wi-?fi|fiber|fibre|high[- ]speed|starlink|cell(ular|phone)? (service|signal|coverage|reception)|phone (service|signal)|work (from|at) home|work(ing)? remotely|remote(ly)? work(ing|er|ers)?|remote jobs?|\bwfh\b|telework\w*|telecommut\w*|connectivity|stay(ing)? connected|online|streaming|zoom calls?/],
+    ["community", /homestead(ing|er)?s? (culture|scene|movement|network|neighbors)|homestead(ing|er)?s? community|small farms|farming community|farm community|agricultural community|rural community|like[- ]minded( people| neighbors| folks)?|other homesteaders|farmers'? markets?|amish|mennonite|co-?ops?|neighbors who farm|self[- ]sufficient neighbors/],
     ["offgrid", /off[- ]?the[- ]?grid|off[- ]grid|self[- ]sufficien\w*|self[- ]reliant|homestead(ing|er)?s?|live off the land|grow (all )?(my|our) own food/],
-    ["remote", /not (too |very |so |that )?(remote|isolated|far out|cut off)|close to (a |the )?(small )?towns?|near (a |the )?(small )?towns?|\btowns?\b|errands|grocer(y|ies)|supermarkets?|hardware stores?|feed stores?|shopping|walmart|amenities|supplies|restaurants?|gas stations?|services nearby|post office/],
-    ["far_city", /(far|away) from (a |the |any |big |major |large )*(city|cities|metros?|urban areas?|crowds|civilization|people)|avoid(ing)? (big |the )?(city|cities|crowds)|no (big )?cit(y|ies)( nearby)?|not near (a |any )?(big )?cit(y|ies)|middle of nowhere|get away from it all/],
-    ["near_city", /\b(city|cities|metros?|metropolitan|urban|downtown|suburbs?|suburban|commut\w*|jobs?|employment|work in town|nightlife|culture|museums?|entertainment)\b/],
+    // "small town feel" is about character (rural), not errands; read it before "town".
+    ["rural", /small[- ]town (feel|vibe|life|living|charm|atmosphere|values|america)/],
+    ["remote", /not (too |very |so |that )?(remote|isolated|far out|cut off)|\bstores?\b|\bshops?\b|close to (a |the )?(small )?towns?|near (a |the )?(small )?towns?|\btowns?\b|errands|grocer(y|ies)|supermarkets?|hardware stores?|feed stores?|shopping|walmart|amenities|supplies|restaurants?|gas stations?|services nearby|post office/],
+    ["far_city", /(far|away) from (the )?(urban sprawl|sprawl|traffic|suburbs|the rat race|rat race|hustle( and bustle)?|noise|crowds)|\bno traffic\b|(far|away) from (a |the |any |big |major |large |huge )*(city|cities|metros?|urban areas?|crowds|civilization|people)|not (near|close to|by) (a |the |any )?(big |major |large |huge )*(city|cities|metros?|metropolitan( areas?)?|urban areas?)|avoid(ing)? (big |the )?(city|cities|crowds)|no (big )?cit(y|ies)( nearby)?|not near (a |any )?(big )?cit(y|ies)|middle of nowhere|get away from it all/],
+    ["near_city", /\b(city|cities|metros?|metropolitan|urban|downtown|airports?|suburbs?|suburban|commut\w*|jobs?|employment|work in town|nightlife|culture|museums?|entertainment)\b/],
     ["solar", /\b(sun|suns|sunny|sunshine|sunlight|solar|panels?|photovoltaic|pv|bright|clear skies|lots of light)\b/],
-    ["growing", /growing season|frost|long season|mild (winters?|climate|weather)|warm(er)? (climate|weather|winters?)|\bwarm\b|gardening|\bgardens?\b|grow(ing)? (my |our |your )?(own )?(food|vegetables|veggies|fruit)|vegetables|veggies|orchards?|fruit trees|year[- ]round growing|short winters?|not too cold|no (harsh|cold|long|brutal) winters?|tropical|subtropical|southern climate/],
+    ["growing", /(growing|hardiness|planting|usda|garden(ing)?) zones?( \d+[ab]?)?|\bzone \d+[ab]?\b|\bwarmer\b|growing season|frost[- ]free( days)?|frost|long season|year[- ]round (growing|gardening|warmth)|year[- ]round|\bsnow(y|fall)?\b|(no|not|without|avoid)( too)? (harsh|cold|long|brutal|bitter|snowy|severe|freezing) winters?|\bfreezing\b|vineyards?|\bvines?\b|grapes?|citrus|mild (winters?|climate|weather)|warm(er)? (climate|weather|winters?)|\bwarm\b|gardening|\bgardens?\b|grow(ing)? (my |our |your )?(own )?(food|vegetables|veggies|fruit)|vegetables|veggies|orchards?|fruit trees|year[- ]round growing|short winters?|not too cold|no (harsh|cold|long|brutal) winters?|tropical|subtropical|southern climate/],
     ["drought", /droughts?|dry spells?|water shortages?|water security|reliable water|water scarcity|wildfire smoke/],
-    ["rain", /\b(rain|rains|rainfall|rainy|precipitation|moisture|green|lush|humid|wet)\b|not (too )?dry|well[- ]watered|water for (crops|gardens?|livestock)|enough water|plenty of water/],
-    ["soil", /\bsoils?\b|fertile|farmland|farming|\bfarms?\b|good land|\bcrops?\b|cropland|agricultur\w*|arable|tillable|pastures?|grazing|livestock|cattle|cows?|goats?|chickens?|horses?|ranch(ing|es)?|\bhay\b|topsoil|\bdirt\b|loam|productive land|grain/],
+    ["rain", /\b(rain|rains|rainfall|rainy|precipitation|moisture|green|lush|humid|humidity|wet|muggy|desert|deserts|arid)\b|irrigat\w*|not (too )?dry|well[- ]watered|water for (crops|gardens?|livestock)|enough water|plenty of water/],
+    ["soil", /prime (farm)?land|(rich|black|dark|deep|healthy|loamy) (top)?soils?|\bsoils?\b|fertile|farmland|\bfields?\b|farming|\bfarms?\b|good land|\bcrops?\b|cropland|agricultur\w*|arable|tillable|pastures?|grazing|livestock|cattle|cows?|goats?|chickens?|horses?|ranch(ing|es)?|\bhay\b|topsoil|\bdirt\b|loam|productive land|grain|sheep|pigs?|hogs?|poultry|ducks?|bees|beekeeping|alpacas?|llamas?|homegrown|crop land|row crops/],
     ["terrain", /\bflat\b|level (land|ground)|terrain|\bhills?\b|hilly|rolling|slopes?|gentle|mountains?|mountainous|valleys?|steep|buildable|not steep|views?/],
-    ["migration", /population growth|growing population|in-?migration|out-?migration|\bmigration\b|overcrowd(ed|ing)|not (growing|booming|changing) (too )?fast|stable (population|community|town)|boom ?towns?|newcomers|transplants|gentrif\w*|not (getting )?(crowded|overrun|developed)|sprawl|over-?development|developers|slow(er)? growth|low growth|not growing|stays? the same|hasn'?t changed|influx/],
-    ["cost", /\b(cheap|cheaper|cheapest|affordable|inexpensive|low[- ]cost( of living)?|cost of living|budget|bargain|deals?|reasonabl[ey]( priced)?|low prices?|underpriced|good value)( land| homes?| houses?| property| acreage)?\b|(median |average )?\b(home|house|housing|land|property|acreage)s? (prices?|values?|costs?)\b|real estate|mortgage|rent\b/],
-    ["healthcare", /doctors?|health ?care|hospitals?|medical|clinics?|physicians?|nurses?|urgent care|emergency room|\ber\b|dentists?|pharmac(y|ies)|specialists?/],
-    ["hazard", /hazards?|disasters?|floods?|flooding|flood ?plains?|hurricanes?|tornado(es)?|wildfires?|\bfires?\b|earthquakes?|\bstorms?\b|severe weather|natural disasters?|climate risk|\bhail\b|blizzards?|landslides?|insurance/],
+    // Wanting growth is the other direction of the same criterion (more in-migration is better).
+    ["boom", /up[- ]and[- ]coming|fast[- ]growing|growing (area|town|community|region|city|economy|place)|booming (area|town|economy|place)?/],
+    ["migration", /(people|folks|everyone|newcomers|transplants|outsiders|city folks?)( are| aren'?t| not| keep)? (flooding|pouring|moving|flocking|rushing) (in|here)|population growth|growing population|in-?migration|out-?migration|\bmigration\b|overcrowd(ed|ing)|not (growing|booming|changing) (too )?fast|stable (population|community|town)|boom ?towns?|newcomers|transplants|gentrif\w*|not (getting )?(crowded|overrun|developed)|sprawl|over-?development|developers|slow(er)? growth|low growth|not growing|stays? the same|hasn'?t changed|influx/],
+    ["cost", /on an? (\w+ )?(salary|budget|income|pension|paycheck)|fixed income|can'?t afford|afford(able|ability)?|expensive|overpriced|pricey|price[ds]? out|\b(cheap|cheaper|cheapest|affordable|inexpensive|low[- ]cost( of living)?|cost of living|budget|bargain|deals?|reasonabl[ey]( priced)?|low prices?|underpriced|good value)( land| homes?| houses?| property| acreage)?\b|(median |average )?\b(home|house|housing|land|property|acreage)s? (prices?|values?|costs?)\b|real estate|mortgage|rent\b/],
+    ["healthcare", /doctors?|health ?care|hospitals?|\bva\b|veterans affairs|medical|clinics?|physicians?|nurses?|urgent care|emergency room|\ber\b|dentists?|pharmac(y|ies)|specialists?/],
+    ["hazard", /\bsafe from\b|hazards?|disasters?|flooding|floods?|flood ?plains?|tornado alley|hurricanes?|tornado(es)?|wildfires?|\bfires?\b|earthquakes?|\bstorms?\b|severe weather|natural disasters?|climate risk|\bhail\b|blizzards?|landslides?|insurance/],
     ["crime", /crime|\bsafe\b(?! from)|safety|dangerous|violence|violent|theft|burglar\w*|break[- ]ins?|\bpolice\b|\bsecure\b|feel safe|drugs?/],
     ["air", /air quality|clean air|pollution|polluted|smog|fresh air|breathe|\bsmoke\b|\bhaze\b|industr(y|ial)|factories|pm2\.?5/],
-    ["water", /drinking water|water quality|clean water|safe water|tap water|well water|good water|contaminat\w*|\bwells?\b/],
-    ["rural", /\brural\b|countryside|country living|the country\b|\bremote\b|isolated|privacy|\bprivate\b|secluded|seclusion|\bquiet\b|peace and quiet|peaceful|tranquil|serene|calm|few (people|neighbors)|no neighbors|low (population )?density|sparse(ly populated)?|not crowded|uncrowded|off the beaten path|wilderness|elbow room|acreage|\bacres?\b|spread out|wide open|open space|land to roam|\bnature\b|away from it all|solitude|dark skies|stars|small[- ]town feel|wildlife|woods|forest/],
-    ["age_old", /retire(e|es|ment|d)?|older (people|crowd|community|folks|residents|population)|seniors?/],
+    ["water", /(clean |safe |good |fresh )?(drinking|tap|well) water|water quality|clean water|safe water|tap water|well water|good water|contaminat\w*|\bwells?\b/],
+    ["rural", /\brural\b|countryside|country living|the country\b|\bremote\b|isolated|privacy|\bprivate\b|secluded|seclusion|\bquiet\b|peace and quiet|peaceful|tranquil|serene|calm|few (people|neighbors)|no neighbors|low (population )?density|sparse(ly populated)?|not crowded|uncrowded|off the beaten path|wilderness|elbow room|acreage|\bacres?\b|spread out|wide open( spaces?)?|open spaces?|land to roam|\bnature\b|away from it all|solitude|dark skies|stars|small[- ]town feel|wildlife|woods|forest|wooded|timber(land)?|trees|\bhunt(ing|ers?)?\b|\bcabins?\b|\bhoa\b|no hoa|land to roam|room to roam|space to breathe|wide open( spaces?)?|open spaces?|dark (night )?sk(y|ies)|night sk(y|ies)|stargazing|light pollution/],
+    ["age_old", /retir(ement|ees|ee|ed|ing|e)|older (people|crowd|community|folks|residents|population)|seniors?/],
     ["age_young", /young (people|crowd|community|professionals|population|residents|adults)|younger/],
     ["families", /famil(y|ies)|\bkids\b|children|schools?/],
     ["rich", /wealthy|affluent|well[- ]off|prosperous|high[- ]income|good (jobs|economy)/],
     ["educated", /educated|education|college|degrees?|universit(y|ies)/],
+    // Last: "water" on its own ("water on the land") after every more specific water phrase had its turn.
+    ["water_area", /water (on|for) (the )?(land|property)|\bwater\b/],
   ];
 
+  const FAR_CITY = LEX.find(([id]) => id === "far_city")[1];
+
   // People words set a demographic criterion with an explicit direction (they're off by default).
-  const PEOPLE = { age_old: ["age", "higher"], age_young: ["age", "lower"], families: ["children", "higher"],
+  const PEOPLE = { boom: ["migration", "higher"], age_old: ["age", "higher"], age_young: ["age", "lower"], families: ["children", "higher"],
     rich: ["income", "higher"], educated: ["education", "higher"] };
 
   const REGION_WORDS = [
     ["pacific_nw", /pacific northwest|\bpnw\b|\bnorthwest\b/],
+    ["ozarks", /\bozarks?\b/],
+    ["appalachia", /\bappalachia(n)?( mountains)?\b|\bappalachians\b/],
+    ["deep_south", /\bdeep south\b/],
+    ["west", /\bout west\b|\bthe west\b|\bwestern (us|u s|states)\b/],
     ["east_coast", /east(ern)? coast|eastern seaboard|atlantic coast|back east/],
     ["west_coast", /west coast|pacific coast/],
     ["new_england", /new england/],
@@ -101,6 +113,25 @@
     washington: "WA", wisconsin: "WI", wyoming: "WY",
     "the carolinas": ["NC", "SC"], carolinas: ["NC", "SC"], "the dakotas": ["ND", "SD"], dakotas: ["ND", "SD"],
   }).sort((a, b) => b[0].length - a[0].length);
+  const DIRECTION_STATE = new RegExp(String.raw`\b(northern|southern|eastern|western|central|north|south|east|west|upstate|downstate|northeast|northwest|southeast|southwest|northeastern|northwestern|southeastern|southwestern|rural|coastal|inland)\s+(${STATE_NAMES.map(([n]) => n).join("|")})\b`, "g");
+  // Big cities by urban-area population (2020), for "<city>-sized": each tier's population in words.
+  const CITY_TIERS = {
+    "5 million": ["new york", "nyc", "los angeles", "chicago", "miami", "houston", "dallas", "philadelphia", "philly", "atlanta"],
+    "2 million": ["boston", "phoenix", "detroit", "seattle", "san francisco", "san diego", "minneapolis", "tampa", "denver",
+      "baltimore", "las vegas", "st louis", "saint louis", "portland"],
+    "1 million": ["san antonio", "sacramento", "orlando", "san jose", "austin", "pittsburgh", "cleveland", "indianapolis",
+      "cincinnati", "kansas city", "columbus", "charlotte", "milwaukee", "providence", "jacksonville", "salt lake city",
+      "nashville", "raleigh", "richmond", "memphis", "oklahoma city", "louisville", "new orleans", "buffalo"],
+    "400k": ["tucson", "el paso", "omaha", "birmingham", "albuquerque", "tulsa", "fresno", "rochester", "charleston", "dayton",
+      "colorado springs", "baton rouge", "grand rapids", "knoxville", "des moines", "wichita", "toledo", "madison", "spokane",
+      "reno", "boise", "little rock"],
+  };
+  const NAMED_CITY = Object.fromEntries(Object.entries(CITY_TIERS).flatMap(([pop, names]) => names.map((n) => [n.replace(/[^a-z]/g, ""), pop])));
+  const CITY_ALT = Object.values(CITY_TIERS).flat().sort((a, b) => b.length - a.length).join("|");
+  const NAMED_SIZE = new RegExp(String.raw`\b(${CITY_ALT})[- ]?(?:sized?|size|like|type|style)\b|\b(?:the size of|as big as|like|similar to)\s+(?:a\s+)?(${CITY_ALT})\b`, "g");
+  const BARE_CITY = new RegExp(String.raw`\b(${[...Object.values(CITY_TIERS).flat().filter((n) => n !== "new york"),
+    "new york city", "palm springs", "hot springs", "virginia beach", "lake charles", "lake havasu city"]
+    .sort((a, b) => b.length - a.length).join("|")})\b`, "g");
   const EXCLUDE = /\b(not( in)?|outside( of)?|except( for)?|excluding|other than|no)\s+$/;
 
   // Words that carry no meaning on their own; anything else left over is reported as "didn't catch".
@@ -116,14 +147,36 @@
     "home homes house houses housing median average price prices value property properties buy buying build building " +
     "lot lots plot plots parcel parcels feel vibe kind life lifestyle raise raising family's want somewhere " +
     "access good great nice decent ok okay plenty enough lots tons little bit sure community young old short long " +
-    "close nearby within distance drive driving reach easy quick weather climate land's").split(/\s+/));
+    "close nearby within distance drive driving reach easy quick weather climate land's " +
+    // filler seen in the realistic test bank
+    "don't dont do not hate love loved loving enjoy avoid avoiding paying pay fine okay room one two three four soon possible away " +
+    "neighbors neighbours neighborhood neighbourhood friendly communities country risk risks zone zones alley prone " +
+    "people folks regional local nearby really truly definitely probably maybe somewhere someplace anywhere area region spot location setting " +
+    "ideal perfect dream dreaming hoping hope wish looking searching need want wanting prefer would rather " +
+    "both either neither than then also plus too own owning buy purchase acreage property properties " +
+    "kind kinds sort sorts place cheap-ish ish lot nice nicer better best good great decent solid strong " +
+    "far near nearer close closest around about roughly approximately upper lower couple husband wife spouse partner " +
+    "kids' wants wanted wanting needs needed work job jobs career " +
+    // everyday function words and verbs that never carry a criterion on their own
+    "i me my mine myself we us our ours ourselves you your he she they them their his her its this these those " +
+    "am is are was were be been being do does did doing done have has had having can could will would shall should " +
+    "may might must ought get gets got getting give make makes made take takes took see seen know think thinking " +
+    "go goes went gone come comes came use used using try trying keep stay staying settle settling settle-down " +
+    "start starting begin moving relocate relocating relocation retire? next soon now currently eventually someday " +
+    "year years month months week weeks day time times life lives future plan plans planning dream retirement-age " +
+    "if when while because since so such that this what which who whom whose where why how all each every both " +
+    "some any no none nothing something anything everything other another same different own just only very " +
+    "mostly mainly especially particularly preferably reasonably relatively fairly quite rather somewhat pretty " +
+    "a an the and or nor but yet of to in on at by for with without from into onto over under above below between " +
+    "among through during before after against toward towards upon off out up down here there everywhere " +
+    "sized size type style feel vibe vibes kind sort spot areas land's lands acres acre ").split(/\s+/));
 
   const CLAUSE_SPLIT = /,(?!\d{3})|;|\.(?!\d)|\band\b|\bbut\b|\bthat\b|\bwhich\b|\bwhere\b|\bwith\b|\bplus\b|\balso\b/;
 
   /** Turn "$300k", "300,000", "1.5 million" into a number. */
   function money(numText, unit) {
     let v = Number(numText.replace(/,/g, ""));
-    if (/^(k|thousand)$/.test(unit || "")) v *= 1000;
+    if (/^(k|thousand|grand)$/.test(unit || "")) v *= 1000;
     if (/^(m|mil|million)$/.test(unit || "")) v *= 1e6;
     return v;
   }
@@ -136,7 +189,7 @@
   function findNumbers(clause) {
     const out = [];
     const add = (m, kind, value, side) => out.push({ kind, value, side, span: [m.index, m.index + m[0].length] });
-    for (const m of clause.matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|m|mil|million)?\b|\b(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|million)\b(?!\+? ?(city|people|pop))/g)) {
+    for (const m of clause.matchAll(/\$\s?(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|m|mil|million)?\b|\b(\d[\d,]*(?:\.\d+)?)\s*(k|thousand|grand|million)\b(?!\+? ?(city|people|pop))/g)) {
       add(m, "money", money(m[1] || m[3], m[2] || m[4]), bound(clause.slice(0, m.index)) || "max");
     }
     for (const m of clause.matchAll(/\b(half an|an|a|one|two|three|\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?)\b/g)) {
@@ -149,16 +202,49 @@
     return out;
   }
 
-  /** City size words in a clause -> drive-time metric for "Near a city" (null = keep the default). */
-  function citySize(clause) {
-    const k = clause.match(/\b(\d{2,3})\s*(k|,000|thousand)\+?\s*(people|pop|city|metro)?/);
-    if (k && /city|metro|people|pop/.test(clause)) {
-      const n = Number(k[1]);
-      return n >= 200 ? "drive_min_250k" : n >= 80 ? "drive_min_100k" : "drive_min_50k";
+  // ---------- city size ----------
+  // Tiers match the drive-time classes in scoring.js: the biggest tier whose threshold the
+  // number reaches ("400k city" -> 400k+, "half a million" -> 400k+, "a million" -> 1M+ major metro).
+  const SIZE_STEPS = [[5e6, "drive_min_5m"], [2e6, "drive_min_2m"], [9e5, "drive_min_1m"], [4e5, "drive_min_400k"],
+    [2.5e5, "drive_min_250k"], [1e5, "drive_min_100k"], [0, "drive_min_50k"]];
+  const sizeFor = (n) => SIZE_STEPS.find(([t]) => n >= t)[1];
+  const CITYW = String.raw`(?:people|persons?|residents|inhabitants|pop(?:ulation)?|city|cities|metro(?:politan)?(?: areas?)?|metros|urban areas?|towns?)`;
+  const NUMW = String.raw`(?:(\d+(?:\.\d+)?)\s*(k|,000|thousand|million|mill|mil|m)\b|(half a|a|one|two|three|five) million|(million))`;
+  const NUM_THEN_CITY = new RegExp(String.raw`\b${NUMW}\s*(?:\+|plus)?\s*(?:or (?:more|bigger|larger)\s+)?(?:-?(?:person|people|sized?|size)\s+)?(?:(?:pop(?:ulation)?|people|residents)\s+)?${CITYW}`);
+  const CITY_THEN_NUM = new RegExp(String.raw`\b${CITYW}\s+(?:(?:of|with|over|above|around|about|having|that has|bigger than|larger than|more than|at least|population|pop|size|of at least|of over|of about|of around|of more than|with over|with at least|with more than)\s+){1,3}${NUMW}\s*(?:\+|plus)?`);
+  const MILLION = { "half a": 5e5, a: 1e6, one: 1e6, two: 2e6, three: 3e6, five: 5e6 };
+  const sizeNumber = (m) => {
+    if (m[4]) return 1e6;                                            // "million+ metro"
+    if (m[3]) return MILLION[m[3]];
+    const n = Number(m[1]), u = m[2];
+    return /^(m|mil|mill|million)$/.test(u) ? n * 1e6 : n * 1000;
+  };
+  // Size words, biggest first (each needs a city/metro word after it).
+  const SIZE_WORDS = [
+    ["drive_min_5m", /\b(largest|biggest|top|mega|huge major|world[- ]class|global|giant major|top (5|10|ten|five)|nyc[- ]size|new york[- ]size)\s+(us |u\.?s\.? |american )?(cit(y|ies)|metros?|metropolitan( areas?)?|metro areas?|megacit(y|ies))\b|\bmegacit(y|ies)\b|\bmajor major (cit(y|ies)|metros?)\b|\bbig big cit(y|ies)\b/],
+    ["drive_min_2m", /\b(huge|giant|massive|enormous|very big|really big|very large|really large|super big|big major|large major|sprawling)\s+(cit(y|ies)|metros?|metropolitan( areas?)?|metro areas?|urban areas?)\b/],
+    ["drive_min_1m", /\b(major|big|large|larger|bigger|real|proper|serious|significant|important)\s+(metro(politan)?( areas?)?|metros|urban (areas?|centers?))\b|\bmajor (cit(y|ies)|urban areas?)\b|\bmetropolis\b/],
+    ["drive_min_400k", /\b(big|large|larger|bigger|real|proper|sizable|sizeable|decent[- ]sized?|good[- ]sized?|bigger sized|large[- ]sized?)\s+(cit(y|ies)|towns?)\b|\bregional (hubs?|centers?|cit(y|ies))\b/],
+    ["drive_min_250k", /\b(mid[- ]?sized?|medium[- ]sized?|medium|moderate[- ]sized?|moderate|middle[- ]sized?)\s+(cit(y|ies)|metros?|towns?)\b/],
+    ["drive_min_50k", /\b(small|smaller|little|tiny|modest|small[- ]sized?)\s+(cit(y|ies)|metros?)\b|\bcollege towns?\b|\buniversity towns?\b/],
+  ];
+
+  /**
+   * City size words in a text -> { metric, span } for "Near a city" (null = keep the default 100k+).
+   * The span is blanked by the caller so "a city of 500k" isn't also read as a $500k home price.
+   */
+  function citySize(text) {
+    let metric = null;
+    const spans = [];
+    for (const re of [NUM_THEN_CITY, CITY_THEN_NUM]) {
+      const m = text.match(re);   // NUMW's groups are 1-4 in both patterns
+      if (m) { metric = sizeFor(sizeNumber(m)); spans.push([m.index, m.index + m[0].length]); break; }
     }
-    if (/\b(major|big|large|real|larger|bigger) (city|cities|metros?)\b/.test(clause)) return "drive_min_250k";
-    if (/\b(small|smaller|mid-?sized?) (city|cities)\b/.test(clause)) return "drive_min_50k";
-    return null;
+    for (const [tier, re] of SIZE_WORDS) {
+      const m = text.match(re);
+      if (m) { metric = metric || tier; spans.push([m.index, m.index + m[0].length]); }
+    }
+    return metric ? { metric, spans } : null;
   }
 
   const blank = (s, a, b) => s.slice(0, a) + " ".repeat(b - a) + s.slice(b);
@@ -186,7 +272,21 @@
       // "but" splits clauses, so keep these exclusions attached to their places.
       .replace(/\banywhere (but|except)\b/g, "excluding").replace(/\bbut not\b/g, ", not")
       // "Lake Michigan" is a Great Lake, not the state.
-      .replace(/\blake (michigan|superior|huron|erie|ontario)\b/g, "great lakes");
+      .replace(/\blake (michigan|superior|huron|erie|ontario)\b/g, "great lakes")
+      // "an hour and a half" would be split at "and"; say it in minutes first.
+      .replace(/\b(an?|one) hour and a half\b|\ban hour and half\b|\b1\.5 hours?\b|\bhour and a half\b/g, "90 minutes")
+      .replace(/\btwo and a half hours?\b|\b2\.5 hours?\b/g, "150 minutes")
+      // "east Tennessee", "upstate New York": the state is what we can filter on.
+      .replace(DIRECTION_STATE, (m, dir, st) => (STATE_NAMES.some(([n]) => n === `${dir} ${st}`) ? m : ` ${st}`))
+      // "an Atlanta-sized city", "a city the size of Denver": a size, said with a name. (A bare
+      // "near Nashville" is reported as not understood: we route to the nearest city of a size,
+      // not to a named city.)
+      .replace(NAMED_SIZE, (m, a, b) => ` ${NAMED_CITY[(a || b).replace(/[^a-z]/g, "")]} people `)
+      // Any other city name stays a name: "Salt Lake City" isn't a lake, "Kansas City" isn't Kansas.
+      // Underscores keep its words from matching; it is then reported as not understood.
+      .replace(BARE_CITY, (m) => m.replace(/ /g, "_"));
+    // City size said anywhere applies to the whole sentence ("a major metro, within 90 minutes").
+    const sentenceSize = citySize(lower)?.metric || null;
     for (let clause of lower.split(CLAUSE_SPLIT)) {
       if (!clause.trim()) continue;
       const raw = clause, original = clause.trim();
@@ -225,7 +325,13 @@
       if (place.phrases.length) actions.push({ kind: "place", include: place.include, exclude: place.exclude,
         region: typeof place.region === "string" && place.region !== "mixed" ? place.region : null, phrase: place.phrases.join(", ") });
 
-      // 2. Numbers with units, read before vocabulary so "180 frost-free days" stays whole.
+      // 2. City size first ("a city of 500k" is a size, not a price), then numbers with units,
+      //    read before vocabulary so "180 frost-free days" stays whole.
+      // "not near any major metro" is about distance, not size: leave it to the far-from-city words.
+      const sized = FAR_CITY.test(clause) ? null : citySize(clause);
+      const size = sized?.metric || sentenceSize;
+      for (const [a, b] of sized?.spans || []) clause = blank(clause, a, b);
+      const sizeOnly = !!sized;   // a size alone ("a 1 million+ metro") still means near a city
       const numbers = findNumbers(clause).map((n) => ({ ...n, text: snippet(raw, n.span[0], n.span[1]) }));
       for (const n of numbers) clause = blank(clause, n.span[0], n.span[1]);
 
@@ -240,8 +346,8 @@
       }
 
       // 4. Numbers become exact must-have limits on the matching criterion.
+      if (sizeOnly && !found.some((f) => f.id === "near_city" || f.id === "far_city")) found.push({ id: "near_city", text: original });
       const ids = found.map((f) => f.id);
-      const size = citySize(original);
       for (const n of numbers) {
         const t = n.text;
         let target = null;
@@ -326,6 +432,12 @@
       }
       else merged.push({ ...a });
     }
+    // A criterion measures one thing at a time (one city size). When a sentence names two
+    // ("within 2 hours of a big metro ... a Boise-sized city nearby"), the size attached to a
+    // number wins, so the filter and its chip describe the same city size.
+    const limitMetric = {};
+    for (const a of merged) if (a.kind === "limit" && a.metric) limitMetric[a.crit] = a.metric;
+    for (const a of merged) if (limitMetric[a.crit]) a.metric = limitMetric[a.crit];
     for (const a of merged) {
       if (a.kind === "weight") {
         const c = crit(a.crit);

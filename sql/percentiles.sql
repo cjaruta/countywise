@@ -48,7 +48,11 @@ WITH long AS (
         ('property_per_100k',   property_per_100k),
         ('drive_min_50k',       drive_min_50k),
         ('drive_min_100k',      drive_min_100k),
-        ('drive_min_250k',      drive_min_250k)
+        ('drive_min_250k',      drive_min_250k),
+        ('drive_min_400k',      drive_min_400k),
+        ('drive_min_1m',        drive_min_1m),
+        ('drive_min_2m',        drive_min_2m),
+        ('drive_min_5m',        drive_min_5m)
     ) AS m(metric, value)
     WHERE m.value IS NOT NULL
 )
