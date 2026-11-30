@@ -300,9 +300,13 @@ HS.DEFAULT_CRITERIA = [
     parts: [{ metric: "pm25", label: "PM2.5", unit: "µg/m³", digits: 1, mode: "lower", mix: 1, ramp: "haze",
       reqDefault: { max: 9 } }] },
   { id: "water", label: "Safe drinking water", theme: "environment", weight: 3,
-    help: "Whether any community water system in the county had a health-based violation (County Health Rankings 2025).",
-    parts: [{ metric: "water_violation", label: "Water violation", unit: "", mode: "bool", good: false, mix: 1, categorical: true,
-      categories: ["No violation", "Health-based violation"] }] },
+    help: "Share of people on public water whose community water system had a health-based violation (a contaminant over its limit, or a required treatment step missed) at any time in 2023-2025 (EPA SDWIS). People on private wells are not covered. The County Health Rankings yes/no flag (any violation in the county) is kept as a second measure (mix 0).",
+    parts: [
+      { metric: "pct_pop_water_violation", label: "People on a system with a health-based violation, 2023-2025", unit: "%", digits: 1, mode: "lower", mix: 1,
+        ramp: "danger", reqDefault: { max: 5 } },
+      { metric: "water_violation", label: "Any health-based violation in the county (CHR)", unit: "", mode: "bool", good: false, mix: 0, categorical: true,
+        categories: ["No violation", "Health-based violation"] },
+    ] },
   // People: personal preferences, so weight 0 (ignored) by default.
   { id: "age", label: "Median age", theme: "people", weight: 0,
     help: "Median age of residents (ACS 2020-2024). Default: the middle half of counties (39-44.5); pick your own range or direction.",

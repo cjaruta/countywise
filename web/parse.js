@@ -73,7 +73,7 @@
     ["hazard", /\bsafe from\b|hazards?|disasters?|flooding|floods?|flood ?plains?|tornado alley|hurricanes?|tornado(es)?|wildfires?|\bfires?\b|earthquakes?|\bstorms?\b|severe weather|natural disasters?|climate risk|\bhail\b|blizzards?|landslides?|insurance/],
     ["crime", /crime|\bsafe\b(?! from)|safety|dangerous|violence|violent|theft|burglar\w*|break[- ]ins?|\bpolice\b|\bsecure\b|feel safe|drugs?/],
     ["air", /air quality|clean air|pollution|polluted|smog|fresh air|breathe|\bsmoke\b|\bhaze\b|industr(y|ial)|factories|pm2\.?5/],
-    ["water", /(clean |safe |good |fresh )?(drinking|tap|well) water|water quality|clean water|safe water|tap water|well water|good water|contaminat\w*|\bwells?\b/],
+    ["water", /(drinking )?water (violations?|quality violations?)|(clean |safe |good |fresh )?(drinking|tap|well) water|water quality|clean water|safe water|tap water|well water|good water|contaminat\w*|\bwells?\b/],
     ["rural", /\brural\b|countryside|country living|the country\b|\bremote\b|isolated|privacy|\bprivate\b|secluded|seclusion|\bquiet\b|peace and quiet|peaceful|tranquil|serene|calm|few (people|neighbors)|no neighbors|low (population )?density|sparse(ly populated)?|not crowded|uncrowded|off the beaten path|wilderness|elbow room|acreage|\bacres?\b|spread out|wide open( spaces?)?|open spaces?|land to roam|\bnature\b|away from it all|solitude|dark skies|stars|small[- ]town feel|wildlife|woods|forest|wooded|timber(land)?|trees|\bhunt(ing|ers?)?\b|\bcabins?\b|\bhoa\b|no hoa|land to roam|room to roam|space to breathe|wide open( spaces?)?|open spaces?|dark (night )?sk(y|ies)|night sk(y|ies)|stargazing|light pollution/],
     ["age_old", /retir(ement|ees|ee|ed|ing|e)|older (people|crowd|community|folks|residents|population)|seniors?/],
     ["age_young", /young (people|crowd|community|professionals|population|residents|adults)|younger/],
@@ -374,7 +374,7 @@
         else if (n.kind === "days") target = ["growing", 0];
         else if (n.kind === "percent") {
           target = ids.includes("internet") ? ["internet", 0] : ids.includes("drought") ? ["drought", 0] : ids.includes("jobs") ? ["jobs", 0]
-            : ids.includes("public_land") ? ["public_land", 0]
+            : ids.includes("public_land") ? ["public_land", 0] : ids.includes("water") ? ["water", 0]
             : ids.includes("property_tax") || ids.includes("taxes") ? ["property_tax", 0] : null;
         }
         if (!target) continue;

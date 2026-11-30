@@ -121,6 +121,7 @@ RANGES = {
     "pct_broadband": (20, 100, 0.01),
     "pm25": (0, 50, 0.03),
     "water_violation": (0, 1, 0.03),
+    "pct_pop_water_violation": (0, 100, 0.01),   # a few counties have no community water system (all wells)
     "drought_pct": (0, 100, 0.001),   # DC has no Drought Monitor row
     # Crime: null where reporting agencies cover < 50% of the county. Loving County, TX
     # (pop. 52) has the top property rate.
@@ -359,6 +360,15 @@ def check_soil_sampling(conn) -> None:
        f"{v['mae_prime']:.1f} pts (prime); both under 5")
 
 
+def check_drinking_water(conn) -> None:
+    """EPA water agrees in direction with the CHR yes/no flag built from the same SDWIS data."""
+    flagged, clean = conn.execute(text("""SELECT
+        avg(pct_pop_water_violation) FILTER (WHERE water_violation > 0),
+        avg(pct_pop_water_violation) FILTER (WHERE water_violation = 0) FROM county_metrics""")).one()
+    ok(flagged is not None and flagged > 2 * clean,
+       f"drinking water: CHR-flagged counties average {flagged:.1f}% of people on a violating system vs {clean:.1f}% unflagged")
+
+
 def check_export(conn) -> None:
     """The web files exist and match the database."""
     for path in (SHAPES_PATH, OUT_PATH, METRICS_PATH):
@@ -446,6 +456,7 @@ def main() -> int:
             check_public_land(conn)
             check_bls(conn)
             check_soil_sampling(conn)
+            check_drinking_water(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()

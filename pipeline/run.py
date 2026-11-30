@@ -6,7 +6,7 @@ import time
 
 from pipeline import export, metrics
 from pipeline.db import get_engine
-from pipeline.sources import acs, bls, census, chr, drivetime, drought, ers, fema, fbi, gridmet, homevalue, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
+from pipeline.sources import acs, bls, census, chr, drivetime, drought, epa, ers, fema, fbi, gridmet, homevalue, hud, nass, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
 from pipeline.sql import run_sql_file
 from pipeline.states import CONUS_STATES, parse_states
 
@@ -31,7 +31,7 @@ def main() -> None:
                                   popest.download(), ers.download(), acs.download(),
                                   fema.download(), nass.download(), urban.download(),
                                   chr.download(), fbi.download(), water.download(),
-                                  statedata.download(), padus.download(), hud.download(), homevalue.download())),
+                                  statedata.download(), padus.download(), hud.download(), homevalue.download(), epa.download())),
         ("schema", lambda: [run_sql_file(engine, f) for f in ("schema.sql", "functions.sql", "income_tax.sql")]),
         ("load", lambda: census.load(engine, states)),
         ("precipitation", lambda: prism.load(engine, states)),
@@ -47,6 +47,7 @@ def main() -> None:
         ("hazards", lambda: fema.load(engine)),
         ("health", lambda: chr.load(engine)),
         ("crime", lambda: fbi.load(engine)),
+        ("drinkingwater", lambda: epa.load(engine)),   # EPA SDWIS, people on systems with health violations
         ("water", lambda: water.load(engine)),
         ("drought", lambda: drought.load(engine, states)),
         ("agriculture", lambda: nass.load(engine)),

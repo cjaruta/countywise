@@ -53,6 +53,7 @@ RAW = {
     "pct_public_land": 1, "pct_public_open": 1, "pct_federal_land": 1,
     "fmr_2br": 0, "unemployment_bls": 1,
     "home_value_now": 0,
+    "pct_pop_water_violation": 1,
     "pct_lcc_1_3": 1, "pct_prime": 1, "pct_gentle_slope": 1, "relief_m": 1,
     "density_per_sqmi": 1, "rucc_2023": 0, "miles_to_town": 2, "pop_change_pct": 2,
     "home_value": 0, "farmland_value_acre": 0, "loss_rate_pct": 4, "small_farms_per_1k": 2,
