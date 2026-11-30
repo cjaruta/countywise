@@ -60,6 +60,8 @@
     ["growing", /(growing|hardiness|planting|usda|garden(ing)?) zones?( \d+[ab]?)?|\bzone \d+[ab]?\b|\bwarmer\b|growing season|frost[- ]free( days)?|frost|long season|year[- ]round (growing|gardening|warmth)|year[- ]round|vineyards?|\bvines?\b|grapes?|citrus|mild (climate|weather)|warm(er)? (climate|weather)|\bwarm\b|gardening|\bgardens?\b|grow(ing)? (my |our |your )?(own )?(food|vegetables|veggies|fruit)|vegetables|veggies|orchards?|fruit trees|year[- ]round growing|tropical|subtropical|southern climate/],
     ["drought", /droughts?|dry spells?|water shortages?|water security|reliable water|water scarcity|wildfire smoke/],
     ["rain", /\b(rain|rains|rainfall|rainy|precipitation|moisture|green|lush|wet|desert|deserts|arid)\b|irrigat\w*|not (too )?dry|well[- ]watered|water for (crops|gardens?|livestock)|enough water|plenty of water/],
+    // Public land: before "soil" and "rural" so "BLM land" and "state forest" aren't read as farmland or woods.
+    ["public_land", /public lands?|national forests?|state forests?|national (parks?|grasslands?|wildlife refuges?)|state (parks?|lands?|game lands?)|\bblm\b|bureau of land management|forest service|wildlife (management )?areas?|game lands?|federal lands?|wilderness areas?|land to (hike|explore|hunt on)|hunting access|places to (hike|hunt|camp)|hiking|trails?|camping|recreation|outdoor(s| recreation| activities)?/],
     ["soil", /prime (farm)?land|(rich|black|dark|deep|healthy|loamy) (top)?soils?|\bsoils?\b|fertile|farmland|\bfields?\b|farming|\bfarms?\b|good land|\bcrops?\b|cropland|agricultur\w*|arable|tillable|pastures?|grazing|livestock|cattle|cows?|goats?|chickens?|horses?|ranch(ing|es)?|\bhay\b|topsoil|\bdirt\b|loam|productive land|grain|sheep|pigs?|hogs?|poultry|ducks?|bees|beekeeping|alpacas?|llamas?|homegrown|crop land|row crops/],
     ["terrain", /\bflat\b|level (land|ground)|terrain|\bhills?\b|hilly|rolling|slopes?|gentle|mountains?|mountainous|valleys?|steep|buildable|not steep|views?/],
     // Wanting growth is the other direction of the same criterion (more in-migration is better).
@@ -157,7 +159,7 @@
     "access good great nice decent ok okay plenty enough lots tons little bit sure community young old short long " +
     "close nearby within distance drive driving reach easy quick weather climate land's " +
     // filler seen in the realistic test bank
-    "don't dont do not hate love loved loving enjoy avoid avoiding paying pay fine okay room one two three four soon possible away " +
+    "bordering borders border adjacent adjoining next don't dont do not hate love loved loving enjoy avoid avoiding paying pay fine okay room one two three four soon possible away " +
     "neighbors neighbours neighborhood neighbourhood friendly communities country risk risks zone zones alley prone " +
     "people folks regional local nearby really truly definitely probably maybe somewhere someplace anywhere area region spot location setting " +
     "ideal perfect dream dreaming hoping hope wish looking searching need want wanting prefer would rather " +
@@ -372,6 +374,7 @@
         else if (n.kind === "days") target = ["growing", 0];
         else if (n.kind === "percent") {
           target = ids.includes("internet") ? ["internet", 0] : ids.includes("drought") ? ["drought", 0] : ids.includes("jobs") ? ["jobs", 0]
+            : ids.includes("public_land") ? ["public_land", 0]
             : ids.includes("property_tax") || ids.includes("taxes") ? ["property_tax", 0] : null;
         }
         if (!target) continue;

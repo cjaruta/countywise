@@ -267,4 +267,12 @@ module.exports = [
   ["July highs under 88", "summer"],
   ["no hurricanes and not too humid", "hazard summer"],
   ["low cost of living, good jobs, short winters", "cost jobs winter"],
+  // Public land
+  ["close to public land for hunting", "public_land"],
+  ["next to a state forest", "public_land"],
+  ["good hiking and camping nearby", "public_land"],
+  ["bordering national forest", "public_land"],
+  ["lots of outdoor recreation", "public_land"],
+  ["cheap land near BLM land in the west", "cost public_land st#11"],
+  ["wildlife management areas for hunting", "public_land"],
 ];

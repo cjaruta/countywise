@@ -51,7 +51,10 @@ w AS (   -- weighted average helper columns
         sum(precip_in * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE precip_in IS NOT NULL) AS precip_in,
         min(precip_in) AS precip_min, max(precip_in) AS precip_max,
         sum(ghi_annual * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE ghi_annual IS NOT NULL) AS ghi_annual,
-        sum(farmland_value_acre * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE farmland_value_acre IS NOT NULL) AS farmland_value_acre
+        sum(farmland_value_acre * land_area_sqmi) / sum(land_area_sqmi) FILTER (WHERE farmland_value_acre IS NOT NULL) AS farmland_value_acre,
+        -- shares of the whole state, so weight by county area (the shares are of county area)
+        sum(pct_public_land * area_sqmi) / sum(area_sqmi) FILTER (WHERE pct_public_land IS NOT NULL)   AS pct_public_land,
+        sum(pct_federal_land * area_sqmi) / sum(area_sqmi) FILTER (WHERE pct_federal_land IS NOT NULL) AS pct_federal_land
     FROM c GROUP BY state_abbr
 )
 SELECT w.state_abbr, s.name,
@@ -67,7 +70,7 @@ SELECT w.state_abbr, s.name,
     w.pct_white, w.pct_black, w.pct_hispanic, w.pct_asian,
     w.property_tax_pct, w.violent_per_100k,
     w.frost_free_days, w.frost_free_min, w.frost_free_max, w.precip_in, w.precip_min, w.precip_max,
-    w.ghi_annual, w.farmland_value_acre,
+    w.ghi_annual, w.farmland_value_acre, w.pct_public_land, w.pct_federal_land,
     t.top_income_pct, t.income_note, t.state_sales_pct, t.avg_local_sales_pct,
     t.state_sales_pct + t.avg_local_sales_pct   AS combined_sales_pct,
     v.rep_pct, v.dem_pct, v.other_pct,

@@ -80,6 +80,10 @@ const CASES = [
   ["rent under $1,200", (r) => r.req("rent")?.max === 1200 && !r.req("cost")],
   ["unemployment under 5%", (r) => r.req("jobs")?.max === 5],
   ["good jobs nearby", (r) => r.weight("jobs") === 8],
+  // Public land
+  ["near a national forest", (r) => r.weight("public_land") === 7 && r.unmatched.length === 0],
+  ["lots of BLM land", (r) => r.weight("public_land") === 10],
+  ["at least 30% public land", (r) => r.req("public_land")?.min === 30],
   ["minimal government", (r) => r.unmatched.join(" ").includes("government")],
   ["small town near Salt Lake City", (r) => r.weight("lake") === 0 && r.weight("remote") === 7 && r.unmatched.join(" ").includes("salt")],
   ["near Kansas City", (r) => r.states().length === 0],

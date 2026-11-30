@@ -1103,6 +1103,7 @@ const STATE_FACTS = [
   ["combined_sales_pct", "highest", null, "sales tax"],
   ["property_tax_pct", "highest", "lowest", "property tax"],
   ["farmland_value_acre", "priciest", "cheapest", "farmland"],
+  ["pct_public_land", "most", "least", "public land"],
   ["frost_free_days", "longest", "shortest", "growing season"],
   ["precip_in", "wettest", "driest", ""],
   ["ghi_annual", "sunniest", "cloudiest", ""],
@@ -1351,7 +1352,9 @@ function tabLand(st) {
       ${stRow("Sun", `${d.ghi_annual.toFixed(2)} kWh/m²/day`, rankText("ghi_annual", st, "sunniest"))}`) +
     stSec("Land", `
       ${stRow("Land area", `${fmtInt(Math.round(d.land_sqmi))} sq mi`, `${fmtInt(d.n_counties)} counties`)}
-      ${stRow("Rural land", `${Math.round(d.pct_land_rural)}%`, "outside metro counties")}`) +
+      ${stRow("Rural land", `${Math.round(d.pct_land_rural)}%`, "outside metro counties")}
+      ${stRow("Public land", d.pct_public_land == null ? "no data" : `${Math.round(d.pct_public_land)}%`,
+        d.pct_federal_land == null ? "" : `${Math.round(d.pct_federal_land)}% federal · ${rankText("pct_public_land", st, "most")}`)}`) +
     stSec("Water", `
       ${stRow("On the ocean", n("n_ocean"))}
       ${stRow("On a Great Lake", n("n_great_lake"))}

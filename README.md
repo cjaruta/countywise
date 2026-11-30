@@ -37,6 +37,7 @@ make serve                   # http://localhost:8000
 | 10 Hazards | [FEMA National Risk Index](https://www.fema.gov/about/openfema/data-sets/national-risk-index-data) v1.20 | Dec 2025 | county | Public domain |
 | 12 Income tax | Static table in `sql/income_tax.sql` | 2026 | state | n/a |
 | Internet, healthcare, air, water | [County Health Rankings & Roadmaps](https://www.countyhealthrankings.org/) 2025, University of Wisconsin Population Health Institute | 2025 release | county | Free with attribution |
+| Public land (federal, state, local; open access) | [USGS PAD-US 4.1](https://doi.org/10.5066/P96WBCHS) Fee layer, via the [source.coop GeoParquet mirror](https://source.coop/cboettig/padus) (USGS's ScienceBase blocks scripted downloads); checked against CRS R42346 state federal shares | 2023-2025 | parcels, gridded at 150 m | Public domain |
 | Rent (B25064), unemployment (B23025) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
 | Property tax, demographics, race/ethnicity (view only) | [ACS 5-year summary files](https://www2.census.gov/programs-surveys/acs/summary_file/2024/table-based-SF/) | 2020-2024 | county | Public domain |
 | Drought | [U.S. Drought Monitor](https://droughtmonitor.unl.edu/), National Drought Mitigation Center / USDA / NOAA | 2001-2025 weekly | county | Public domain (credit NDMC) |

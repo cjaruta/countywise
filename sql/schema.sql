@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS raw_values (
 -- Columns added milestone by milestone. ADD COLUMN IF NOT EXISTS keeps this
 -- file safe to re-run on an existing database.
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in double precision;   -- #3, PRISM
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_land double precision;   -- PAD-US 4.1 (% of county)
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_open double precision;   -- PAD-US 4.1 (% of county)
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_federal_land double precision;   -- PAD-US 4.1 (% of county)
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS july_high_f double precision;   -- PRISM July average high, F
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS jan_low_f double precision;   -- PRISM January average low, F
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS july_dewpoint_f double precision;   -- PRISM July average dew point, F

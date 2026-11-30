@@ -166,6 +166,16 @@ HS.DEFAULT_CRITERIA = [
       { metric: "relief_m", ramp: "mountain", label: "Relief (P10-P90 elevation)", unit: "m", digits: 0, mode: "band", mix: 1,
         curve: [[0, 50], [60, 100], [400, 100], [800, 50], [1500, 0]] },
     ] },
+  // Public land: off by default. More is better (hunting, hiking, no neighbors on that side);
+  // switch to "less is better" under details if you want more land in private hands to buy.
+  { id: "public_land", label: "Public land", theme: "land", weight: 0,
+    help: "Share of the county owned by federal, state or local government and open to the public (USGS PAD-US 4.1): national forests, BLM land, parks, state forests and wildlife areas. Federal land share is a second measure you can mix in or filter on. Tribal and private conservation land are not counted.",
+    parts: [
+      { metric: "pct_public_open", ramp: "farms", label: "Public land open to visitors (share of county)", unit: "%", digits: 1, mode: "higher", mix: 1,
+        reqDefault: { min: 10 } },
+      { metric: "pct_federal_land", ramp: "farms", label: "Federal land (share of county)", unit: "%", digits: 1, mode: "higher", mix: 0,
+        reqDefault: { min: 10 } },
+    ] },
   // Water: personal preferences, so off (weight 0) by default. Yes/no criteria color blue for "yes".
   { id: "coast", label: "On the ocean coast", theme: "water", weight: 0,
     help: "Census coastline (2025) within 1 km of the county. Counts open ocean and tidal bays and estuaries the Census treats as coast (Chesapeake, Puget Sound, the tidal Potomac); a few inner bays, such as most of San Francisco Bay, are not included.",

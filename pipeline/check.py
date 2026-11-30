@@ -89,6 +89,7 @@ RANGES = {
     "precip_in": (3, 200, 0),
     # county means, so milder than point records. July high: Pacific coast ~60 F to desert ~110 F.
     "july_high_f": (55, 115, 0), "jan_low_f": (-15, 65, 0), "july_dewpoint_f": (25, 80, 0),
+    "pct_public_land": (0, 100, 0), "pct_public_open": (0, 100, 0), "pct_federal_land": (0, 100, 0),
     "unemployment_pct": (0, 35, 0.002), "median_rent": (200, 3500, 0.01),   # a few tiny counties report ~$260          # Death Valley ~2 in at a point; Olympics ~140 in county mean
     "ghi_annual": (3, 6.5, 0),         # kWh/m2/day
     "ghi_winter": (0.8, 4.5, 0),
@@ -277,6 +278,22 @@ def check_comfort(conn) -> None:
     ok(rent and rent > 2000, f"spot: San Francisco median rent ${rent:,.0f} > $2,000")
 
 
+# Federal land as % of each state's area, Congressional Research Service R42346
+# ("Federal Land Ownership: Overview and Data", Feb 2020; 2018 data, five agencies).
+CRS_FEDERAL_PCT = {"NV": 80.1, "UT": 63.1, "ID": 61.6, "OR": 52.9, "WY": 47.8, "CA": 45.4, "AZ": 38.6,
+                   "CO": 35.9, "NM": 34.7, "MT": 29.0, "WA": 28.6, "IA": 0.3, "CT": 0.3, "KS": 0.5}
+
+
+def check_public_land(conn) -> None:
+    """PAD-US (from a mirror): state federal shares land within 5 points of CRS figures."""
+    rows = dict(conn.execute(text("""SELECT c.state_abbr, sum(m.pct_federal_land * m.area_sqmi) / sum(m.area_sqmi)
+        FROM county_metrics m JOIN counties c USING (geoid) GROUP BY 1""")).all())
+    off = {st: round(rows.get(st) or -1, 1) for st, ref in CRS_FEDERAL_PCT.items() if abs((rows.get(st) or -99) - ref) > 5}
+    ok(not off, f"federal land share by state within 5 points of CRS for {len(CRS_FEDERAL_PCT)} states (off: {off or 'none'})")
+    smoky = conn.execute(text("SELECT pct_federal_land FROM county_metrics WHERE geoid = '47155'")).scalar()
+    ok(25 < smoky < 40, f"spot: Sevier TN federal land {smoky:.1f}% (Great Smoky Mountains NP)")
+
+
 def check_export(conn) -> None:
     """The web files exist and match the database."""
     for path in (SHAPES_PATH, OUT_PATH, METRICS_PATH):
@@ -360,6 +377,7 @@ def main() -> int:
             check_spec_spots(conn)
             check_water(conn)
             check_comfort(conn)
+            check_public_land(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()
