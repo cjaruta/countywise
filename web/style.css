@@ -402,10 +402,11 @@ kbd { font: 500 11px var(--font); color: var(--text-3); border: 1px solid var(--
 .prose p { margin: 0 0 6px; color: var(--text-2); }
 .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
 table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
-.sources th, .sources td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.sources th, .sources td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .sources th { background: var(--surface-2); color: var(--text-3); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 .sources tr:last-child td { border-bottom: none; }
-.sources td:first-child { color: var(--text); font-weight: 500; white-space: nowrap; }
+.sources td:first-child { color: var(--text); font-weight: 500; }
+.sources td:nth-child(2) { overflow-wrap: anywhere; }
 .sources td:last-child { color: var(--text-3); white-space: nowrap; }
 
 /* ---------- map overlays ---------- */
@@ -662,3 +663,6 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
 .m-parts col.c2, .m-parts col.c3 { width: 23%; }
 .m-parts col.c4 { width: 16%; }
 .m-parts .pct-track { display: none; }
+
+/* a unit never splits; it wraps under its number as a whole ("5.37" over "kWh/m²/day"). */
+.m-parts .unit, .data-table .unit { display: inline-block; white-space: nowrap; font-size: .92em; }

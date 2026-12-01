@@ -132,7 +132,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "precip_in", ramp: "water", label: "Annual precipitation", unit: "in", digits: 1, mode: "band", mix: 1,
         curve: [[10, 0], [20, 20], [25, 60], [30, 100], [55, 100], [80, 50], [110, 0]], reqDefault: { min: 25, max: 60 } },
     ] },
-  { id: "drought", label: "Low drought", theme: "climate", weight: 3,
+  { id: "drought", label: "Low drought", weakLabel: "Frequent drought", theme: "climate", weight: 3,
     help: "Average share of the county in severe-or-worse drought (D2+), weekly 2001-2025 (U.S. Drought Monitor).",
     parts: [{ metric: "drought_pct", label: "Area in severe drought (avg 2001-2025)", unit: "%", digits: 1, mode: "lower", mix: 1, ramp: "dry",
       reqDefault: { max: 10 } }] },
@@ -201,7 +201,7 @@ HS.DEFAULT_CRITERIA = [
     help: "Share of the county's total area that is water (Census). Includes lakes, rivers, bays, and the county's share of the ocean or Great Lakes inside its legal line; half of counties are under 1.1%.",
     parts: [{ metric: "pct_water", label: "Water area", unit: "%", digits: 1, mode: "higher", mix: 1, ramp: "water",
       reqDefault: { min: 5 } }] },
-  { id: "cost", label: "Low cost", theme: "cost", weight: 5,
+  { id: "cost", label: "Low cost", weakLabel: "High cost", theme: "cost", weight: 5,
     help: "Typical home value today and farmland value per acre today. Home value is Zillow's Home Value Index (ZHVI, data from Zillow) where Zillow covers the county; elsewhere the Census ACS 2020-2024 median brought forward with FHFA's county price growth. Farmland is the 2022 Census of Agriculture county value brought forward with the state's growth in USDA's 2026 Land Values survey. The ACS median and the 2022 farmland value are kept for comparison (mix 0).",
     parts: [
       { metric: "home_value_now", ramp: "price", label: "Typical home value, current", unit: "$", digits: 0, mode: "lower", mix: 1,
@@ -214,16 +214,16 @@ HS.DEFAULT_CRITERIA = [
         reqDefault: { max: 5000 } },
     ],
     extra: [{ field: "home_value_src", label: "Home value source" }] },
-  { id: "property_tax", label: "Low property tax", theme: "cost", weight: 4,
+  { id: "property_tax", label: "Low property tax", weakLabel: "High property tax", theme: "cost", weight: 4,
     help: "Median real-estate tax paid divided by median home value (ACS 2020-2024): an effective yearly tax rate.",
     parts: [{ metric: "property_tax_pct", label: "Effective property tax", unit: "% of value/yr", digits: 2, mode: "lower", mix: 1, ramp: "price",
       reqDefault: { max: 1 } }] },
-  { id: "tax", label: "No state income tax", theme: "cost", weight: 2,
+  { id: "tax", label: "No state income tax", weakLabel: "Has state income tax", theme: "cost", weight: 2,
     help: "Whether the state has a broad personal income tax.",
     parts: [
       { metric: "has_income_tax", label: "State income tax", unit: "", mode: "bool", good: false, mix: 1, categorical: true },
     ] },
-  { id: "rent", label: "Low rent", theme: "cost", weight: 0,
+  { id: "rent", label: "Low rent", weakLabel: "High rent", theme: "cost", weight: 0,
     help: "Two sources, blended: median gross rent of all renters (ACS 2020-2024), and HUD's FY2026 Fair Market Rent for a 2-bedroom, what a newcomer pays now (40th percentile of recent movers). Both include utilities.",
     parts: [
       { metric: "median_rent", ramp: "price", label: "Median gross rent, all renters (ACS)", unit: "$/month", digits: 0, mode: "lower", mix: 1,
@@ -231,7 +231,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "fmr_2br", ramp: "price", label: "2-bedroom fair market rent, FY2026 (HUD)", unit: "$/month", digits: 0, mode: "lower", mix: 1,
         reqDefault: { max: 1400 } },
     ] },
-  { id: "jobs", label: "Low unemployment", theme: "cost", weight: 4,
+  { id: "jobs", label: "Low unemployment", weakLabel: "High unemployment", theme: "cost", weight: 4,
     help: "Share of the labor force without a job and looking for one. Two sources, blended: the official BLS 2025 annual rate (counts double: it is current) and the ACS 2020-2024 average.",
     parts: [
       { metric: "unemployment_bls", ramp: "danger", label: "Unemployment rate, 2025 (BLS)", unit: "%", digits: 1, mode: "lower", mix: 2,
@@ -254,7 +254,7 @@ HS.DEFAULT_CRITERIA = [
         curve: [[0, 100], [20, 100], [40, 50], [60, 0]], reqDefault: { max: 30 } },
     ],
     extra: [{ field: "city_10k", label: "Nearest 10k+ town" }] },
-  { id: "migration", label: "Low in-migration", theme: "rural", weight: 0,
+  { id: "migration", label: "Low in-migration", weakLabel: "High in-migration", theme: "rural", weight: 0,
     help: "Population change since 2020. Fast growth usually means rising prices and crowding; fast decline often means closing schools and stores. Ideal: about steady.",
     parts: [
       { metric: "pop_change_pct", ramp: "change", diverging: true, label: "Population change 2020-2025", unit: "%", digits: 1, mode: "band", mix: 1,
@@ -266,7 +266,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "small_farms_per_1k", ramp: "farms", label: "Small farms", unit: "per 1,000 people", digits: 1, mode: "higher", mix: 1,
         reqDefault: { min: 10 } },
     ] },
-  { id: "near_city", label: "Near a city", theme: "access", weight: 5,
+  { id: "near_city", label: "Near a city", weakLabel: "Far from a city", theme: "access", weight: 5,
     help: "Typical drive from where the county's people live to the nearest city of the size you pick: 50k+ small city, 100k+ city, 250k+ mid-size city, 400k+ regional hub (Boise, Spokane), 1M+ major metro (includes Oklahoma City, Louisville, New Orleans, just under 1M), 2M+ big metro (Denver, Portland), 5M+ the nine largest (New York, LA, Chicago, Dallas, Houston, Miami, Philadelphia, DC, Atlanta). Sizes are Census 2020 urban areas. Closer is better: full marks within 20 min, 40 at an hour, none past 2 hours. OpenStreetMap roads, no traffic; rural drive times tend to run long.",
     parts: [
       { metric: "drive_min_100k", label: "Drive to a city", unit: "min", digits: 0, mode: "band", mix: 1, ramp: "distance",
@@ -274,7 +274,7 @@ HS.DEFAULT_CRITERIA = [
     ],
     extra: [{ field: "city_50k", label: "Nearest 50k+" }, { field: "city_100k", label: "Nearest 100k+" }, { field: "city_250k", label: "Nearest 250k+" },
       { field: "city_1m", label: "Nearest 1M+" }] },
-  { id: "internet", label: "Internet access", theme: "access", weight: 4,
+  { id: "internet", label: "Internet access", weakLabel: "Weaker internet", theme: "access", weight: 4,
     help: "Two measures, equal weight: the share of homes where providers report 100/20 Mbps internet available by wire or fixed wireless (FCC National Broadband Map, June 2026; satellite left out because it is reported nearly everywhere), and the share of households that actually subscribe to broadband (County Health Rankings 2025, from ACS). Fiber availability is shown for reference (mix 0).",
     parts: [
       { metric: "pct_bb_100_20", label: "Homes with 100/20 Mbps available (FCC)", unit: "%", digits: 1, mode: "higher", mix: 1, ramp: "net",
@@ -284,7 +284,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "pct_fiber", label: "Homes with fiber available (FCC)", unit: "%", digits: 0, mode: "higher", mix: 0, ramp: "net",
         reqDefault: { min: 50 } },
     ] },
-  { id: "healthcare", label: "Healthcare access", theme: "access", weight: 5,
+  { id: "healthcare", label: "Healthcare access", weakLabel: "Less healthcare", theme: "access", weight: 5,
     help: "Two measures: primary care physicians per 100,000 residents (County Health Rankings 2025), and typical drive minutes from where the county's people live to the nearest hospital with emergency care (general acute care or critical access; FEMA/HIFLD hospital list, OpenStreetMap roads, no traffic).",
     parts: [
       { metric: "primary_care_per_100k", label: "Primary care doctors", unit: "per 100k", digits: 0, mode: "higher", mix: 1, ramp: "health",
@@ -292,7 +292,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "drive_min_hospital", label: "Drive to the nearest hospital", unit: "min", digits: 0, mode: "lower", mix: 1, ramp: "distance",
         reqDefault: { max: 30 } },
     ] },
-  { id: "crime", label: "Low crime", theme: "safety", weight: 5,
+  { id: "crime", label: "Low crime", weakLabel: "Higher crime", theme: "safety", weight: 5,
     help: "Crimes reported to city and county police per 100,000 people they serve, pooled over 2022-2025 (FBI Return A). Violent crime counts double. No data where reporting agencies cover under half the county.",
     parts: [
       { metric: "violent_per_100k", label: "Violent crime", unit: "per 100k", digits: 0, mode: "lower", mix: 2, ramp: "danger",
@@ -301,13 +301,13 @@ HS.DEFAULT_CRITERIA = [
         reqDefault: { max: 1500 } },
     ],
     extra: [{ field: "crime_coverage_pct", label: "Population covered by reporting agencies (%)" }] },
-  { id: "hazard", label: "Natural hazards", theme: "safety", weight: 4,
+  { id: "hazard", label: "Natural hazards", weakLabel: "Higher hazard risk", theme: "safety", weight: 4,
     help: "Expected share of building value lost to natural hazards per year (FEMA).",
     parts: [
       { metric: "loss_rate_pct", ramp: "danger", label: "Yearly building loss rate", unit: "% of value", digits: 3, mode: "lower", mix: 1,
         reqDefault: { max: 0.15 } },
     ] },
-  { id: "air", label: "Clean air", theme: "environment", weight: 3,
+  { id: "air", label: "Clean air", weakLabel: "Poorer air", theme: "environment", weight: 3,
     help: "Average fine particulate pollution (PM2.5), two estimates: a satellite-based 2022-2024 average where the county's people live (WashU SatPM2.5 V6.GL.03: satellite aerosol data plus a chemistry model, calibrated to ground monitors; counts double) and County Health Rankings 2025 (CDC/EPA model fused with monitors, 2020 data, which includes that year's West Coast wildfire smoke). EPA's annual health standard is 9 µg/m³.",
     parts: [
       { metric: "pm25_sat", label: "PM2.5, satellite 2022-2024", unit: "µg/m³", digits: 1, mode: "lower", mix: 2, ramp: "haze",
@@ -315,7 +315,7 @@ HS.DEFAULT_CRITERIA = [
       { metric: "pm25", label: "PM2.5 (County Health Rankings, 2020)", unit: "µg/m³", digits: 1, mode: "lower", mix: 1, ramp: "haze",
         reqDefault: { max: 9 } },
     ] },
-  { id: "water", label: "Safe drinking water", theme: "environment", weight: 3,
+  { id: "water", label: "Safe drinking water", weakLabel: "Drinking-water violations", theme: "environment", weight: 3,
     help: "Share of people on public water whose community water system had a health-based violation (a contaminant over its limit, or a required treatment step missed) at any time in 2023-2025 (EPA SDWIS). People on private wells are not covered. The County Health Rankings yes/no flag (any violation in the county) is kept as a second measure (mix 0).",
     parts: [
       { metric: "pct_pop_water_violation", label: "People on a system with a health-based violation, 2023-2025", unit: "%", digits: 1, mode: "lower", mix: 1,

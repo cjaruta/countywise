@@ -112,8 +112,19 @@ function fmtValue(part, v) {
   const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: part.digits ?? 2, minimumFractionDigits: 0 });
   // $, $/acre, $/month; a zero-width space lets "$10,600/acre" wrap before "/acre" in narrow tables.
   if ((part.unit || "").startsWith("$")) return "$" + n + (part.unit.length > 1 ? "\u200b" + part.unit.slice(1) : "");
-  if (part.unit === "°F") return `${n}°F`;
+  if (part.unit === "°F" || (part.unit || "").startsWith("%")) return n + part.unit;   // 96°F, 33.8%, 12% of land
   return part.unit ? `${n} ${part.unit}` : n;
+}
+/**
+ * Same as fmtValue, as HTML for the narrow number columns: the unit sits in its own span that
+ * never splits, so "5.37 kWh/m²/day" wraps to "5.37" over "kWh/m²/day" instead of spilling into
+ * the next column.
+ */
+function valHtml(part, v) {
+  const s = fmtValue(part, v);
+  const m = /^([$]?[-\d.,<]+[%°F]*)\u200b?(\s?)(.+)$/.exec(s);
+  if (!m || typeof v !== "number") return esc(s);
+  return `${esc(m[1])}${m[2] ? " " : ""}<span class="unit">${esc(m[3])}</span>`;
 }
 const fmtPct = (x) => (x >= 0.995 ? "100%" : x < 0.005 && x > 0 ? "<1%" : `${Math.round(x * 100)}%`);
 const fmtInt = (n) => Number(n).toLocaleString();
@@ -137,6 +148,9 @@ maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
 const map = new maplibregl.Map({ container: "map", style: pal().style, center: [-96, 38.5], zoom: 3.8, minZoom: 2,
   attributionControl: { compact: true } });
 map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+// The basemap style names a few icons (e.g. "circle-11") its sprite lacks; give them an empty
+// 1x1 image so MapLibre stops warning about them in the console.
+map.on("styleimagemissing", (e) => { if (!map.hasImage(e.id)) map.addImage(e.id, { width: 1, height: 1, data: new Uint8Array(4) }); });
 const setState = (id, state) => map.setFeatureState({ ...SRC, id }, state);
 const setStateFs = (id, state) => map.getSource("states") && map.setFeatureState({ source: "states", sourceLayer: "states", id }, state);
 
@@ -1090,7 +1104,7 @@ function renderTopList() {
     const [county, st] = splitName(names[g]);
     const ex = HS.explain(settings, r);
     const ups = ex.filter((e) => e.sub >= HS.STRONG).slice(0, 2).map((e) => `<span class="up">▲ ${esc(e.crit.label)}</span>`);
-    const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="down">▼ ${esc(e.crit.label)}</span>`);
+    const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="down">▼ ${esc(e.crit.weakLabel || e.crit.label)}</span>`);
     return `<li data-geoid="${g}" class="${g === selectedId ? "sel" : ""}"><span class="rk">${i + 1}</span>
       <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(r.total)}
       <span class="why">${[...ups, ...downs].join(" &nbsp; ") || "Balanced across your preferences"}</span></li>`;
@@ -1571,8 +1585,8 @@ function matchHtml(county, r) {
         const how = [p.mode === "band" ? HS.describePart(p) : p.mode === "higher" ? "more is better" : p.mode === "lower" ? "less is better"
           : p.mode === "bool" ? (p.good === false ? "better without" : "better with") : "", mixText(c, p)].filter(Boolean).join(" · ");
         return `<tr><td>${esc(p.label)}${how ? `<div class="muted small">${esc(how)}</div>` : ""}</td>
-          <td class="num">${esc(fmtValue(p, county.raw[p.metric]))}</td>
-          <td class="num muted">${med === null || p.mode === "bool" ? "–" : esc(fmtValue(p, med))}</td>
+          <td class="num">${valHtml(p, county.raw[p.metric])}</td>
+          <td class="num muted">${med === null || p.mode === "bool" ? "–" : valHtml(p, med)}</td>
           <td class="num">${pc === null || pc === undefined || p.mode === "bool" ? "–" : pctBar(pc)}</td></tr>`;
       }).join("")}</tbody></table>
       ${reqs.map(([p, key]) => `<div class="m-req">${r.fails.includes(key) ? `<span class="tag fail">Fails</span>` : r.unknown.includes(key) ? `<span class="tag unk">No data</span>` : `<span class="tag pass">Pass</span>`}
@@ -1625,8 +1639,8 @@ function allDataHtml(county, st) {
   const line = (label, val, part, note = "") => {
     const pc = part ? county.pct?.[part.metric] : null;
     const med = part && part.mode !== "bool" ? usMedian(part.metric) : null;
-    return `<tr><td>${esc(label)}${note ? `<div class="muted small">${esc(note)}</div>` : ""}</td><td class="num">${esc(val)}</td>
-      <td class="num muted">${med === null ? "–" : esc(fmtValue(part, med))}</td>
+    return `<tr><td>${esc(label)}${note ? `<div class="muted small">${esc(note)}</div>` : ""}</td><td class="num">${val}</td>
+      <td class="num muted">${med === null ? "–" : valHtml(part, med)}</td>
       <td class="num">${pc === null || pc === undefined || part.mode === "bool" ? "–" : pctBar(pc)}</td></tr>`;
   };
   const groups = HS.THEMES.filter((t) => t.id !== "location").map((t) => {
@@ -1636,19 +1650,19 @@ function allDataHtml(county, st) {
         if (p.sizeOptions) {   // drive time: every city size, with the city's name
           for (const [m, size] of Object.entries(p.sizeOptions)) {
             const city = county.raw[m.replace("drive_min_", "city_")];
-            rows.push(line(`Drive to the nearest ${size} city`, fmtValue(p, county.raw[m]), { ...p, metric: m }, city || ""));
+            rows.push(line(`Drive to the nearest ${size} city`, valHtml(p, county.raw[m]), { ...p, metric: m }, city || ""));
           }
           continue;
         }
-        rows.push(line(c.parts.length > 1 ? `${c.label}: ${p.label}` : p.label, fmtValue(p, county.raw[p.metric]), p,
+        rows.push(line(c.parts.length > 1 ? `${c.label}: ${p.label}` : p.label, valHtml(p, county.raw[p.metric]), p,
           (c.extra || []).filter((x) => p === c.parts[0] && typeof county.raw[x.field] === "string").map((x) => `${x.label}: ${county.raw[x.field]}`).join(" · ")));
       }
     }
     for (const x of DATA_EXTRAS.filter((d) => d.theme === t.id)) {
-      if (x.metric) rows.push(line(x.label, fmtValue(x, county.raw[x.metric]), x));
-      else { const v = x.fmt(...x.fields.map((f) => county.raw[f])); if (v) rows.push(line(x.label, v, null)); }
+      if (x.metric) rows.push(line(x.label, valHtml(x, county.raw[x.metric]), x));
+      else { const v = x.fmt(...x.fields.map((f) => county.raw[f])); if (v) rows.push(line(x.label, esc(v), null)); }
     }
-    if (t.id === "people") for (const l of HS.INFO_LAYERS) for (const p of l.parts) rows.push(line(`${p.label} (race/ethnicity)`, fmtValue(p, county.raw[p.metric]), p));
+    if (t.id === "people") for (const l of HS.INFO_LAYERS) for (const p of l.parts) rows.push(line(`${p.label} (race/ethnicity)`, valHtml(p, county.raw[p.metric]), p));
     return rows.length ? `<tbody><tr class="grp"><th colspan="4">${esc(t.label)}</th></tr>${rows.join("")}</tbody>` : "";
   }).join("");
   return `<div class="insp-sec"><h3>All data</h3>
