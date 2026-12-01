@@ -6,7 +6,7 @@ import time
 
 from pipeline import export, metrics, zonal
 from pipeline.db import get_engine
-from pipeline.sources import acag, acs, bls, census, chr, drivetime, drought, epa, ers, fcc, fema, fbi, gridmet, homevalue, hospitals, hud, nass, nassland, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
+from pipeline.sources import acag, acs, bls, census, chr, drivetime, drought, epa, ers, fcc, fema, fbi, gridmet, homevalue, hospitals, hud, nass, nassland, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water, wiki
 from pipeline.sql import run_sql_file
 from pipeline.states import CONUS_STATES, parse_states
 
@@ -65,6 +65,7 @@ def main() -> None:
         ("states", lambda: (statedata.load(engine), run_sql_file(engine, "state_facts.sql"),
                             run_sql_file(engine, "state_metrics.sql"))),
         ("export", lambda: export.export(engine, states)),
+        ("bios", lambda: wiki.load(engine, states)),   # county bios picked from Wikipedia (CC BY-SA)
     ]
     only = args.only.split()
     unknown = [o for o in only if o not in {n for n, _ in stages}]

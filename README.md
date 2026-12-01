@@ -88,6 +88,7 @@ make serve                   # http://localhost:8000
 | Water share | Census county ALAND / AWATER | 2025 | county | Public domain |
 | Where people live (weights for climate and air) | [Census 2020 block group centers of population](https://www2.census.gov/geo/docs/reference/cenpop2020/blkgrp/) | 2020 | ~237,000 block groups | Public domain |
 | Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
+| County bios (sentences selected, not rewritten) | [English Wikipedia](https://en.wikipedia.org/) county articles via the MediaWiki API; articles matched by FIPS code from [Wikidata](https://www.wikidata.org/) (property P882) | fetched Dec 2026 | county | Text CC BY-SA 4.0 (bios file `web/data/bios.json` is CC BY-SA 4.0); Wikidata CC0 |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
 | Satellite imagery (zoomed in) | [USGS The National Map imagery](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer) (USDA NAIP) | refreshed 2024 | ~1 m | Public domain |
 | State outlines | [Census cartographic boundary states](https://www2.census.gov/geo/tiger/GENZ2025/shp/) | 2025 | 1:500,000 | Public domain |
@@ -115,7 +116,8 @@ Where two independent sources exist they are blended (rent: ACS + HUD; unemploym
 - Home values: Zillow's file must be re-downloaded by hand to refresh; FHFA's county indexes are labeled developmental.
 - Crime rates cover city and county police only; counties under 50% reporting in every year 2022-2025 have no rate.
 - Broadband availability is what providers report to the FCC, which can overstate service; satellite is left out because it is reported nearly everywhere.
+- County bios are sentences picked by a scoring rule from each Wikipedia article; for counties with short articles they can be one or two plain sentences, and they inherit any errors in the article.
 - Soil scores for 96 counties (where USDA's county acreage table is empty or thin) are estimated from 400 sampled map points, about +/-2.5 points.
 
 ## License
-Code: MIT (see `LICENSE`). Data belongs to its sources and keeps their terms (table above). Several require attribution, which the site's About panel gives: Zillow (home values), WashU SatPM2.5 (CC BY 4.0), HydroLAKES (CC BY 4.0), County Health Rankings, PRISM, OpenStreetMap (ODbL) and openrouteservice.
+Code: MIT (see `LICENSE`). Data belongs to its sources and keeps their terms (table above). The county bios are sentences from Wikipedia, so `web/data/bios.json` is CC BY-SA 4.0 and each bio links to its article. Several sources require attribution, which the site's About panel gives: Zillow (home values), WashU SatPM2.5 (CC BY 4.0), HydroLAKES (CC BY 4.0), County Health Rankings, PRISM, OpenStreetMap (ODbL) and openrouteservice.

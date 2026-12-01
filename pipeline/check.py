@@ -16,7 +16,7 @@ from sqlalchemy import text
 
 from pipeline.db import get_engine
 from pipeline.export import METRICS_PATH, OUT_PATH, SCORES as EXPORT_SCORES, SHAPES_PATH
-from pipeline.sources import gridmet, nsrdb
+from pipeline.sources import gridmet, nsrdb, wiki
 
 # Known county counts per state (2025 Census). Add states as milestones add them.
 EXPECTED_COUNTIES = {"TN": 95, "ME": 16, "WA": 39, "PA": 67, "NH": 10, "OH": 88}
@@ -515,6 +515,22 @@ def check_web_basemap() -> None:
        f"satellite layer uses USGS imagery, starts at zoom {min(zooms) if zooms else '?'}+, has a basemap switch")
 
 
+def check_bios() -> None:
+    """County bios: every bio has 1-7 sentences and fits the card; two known counties say
+    what they are known for. Coverage is reported (all 3,109 once the full fetch has run)."""
+    if not wiki.OUT.exists():
+        ok(True, "bios: web/data/bios.json not built yet (stage 'bios')")
+        return
+    bios = json.loads(wiki.OUT.read_text())
+    counts = [len(wiki.split_sentences(b["text"])) for b in bios.values()]
+    longest = max(len(b["text"]) for b in bios.values())
+    spots = {"47127": "Jack Daniel", "47155": "Great Smoky"}
+    spot_ok = all(k not in bios or w in bios[k]["text"] for k, w in spots.items())
+    ok(min(counts) >= 1 and max(counts) <= 7 and longest <= 1300 and spot_ok,
+       f"bios: {len(bios)} counties, {min(counts)}-{max(counts)} sentences (median {sorted(counts)[len(counts) // 2]}), "
+       f"longest {longest} chars, {sum(c < 2 for c in counts)} with one sentence; Moore TN names Jack Daniel, Sevier TN the Smokies")
+
+
 def main() -> int:
     """Run every check; exit non-zero if any failed."""
     try:
@@ -543,6 +559,7 @@ def main() -> int:
             check_export(conn)
             check_states(conn)
         check_web_basemap()
+        check_bios()
     except Exception as exc:  # report any failure plainly, then fail the make target
         print(f"[FAIL] {exc}")
         print("Is the database running and loaded? Try `make db-up` then `make pipeline`.")

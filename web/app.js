@@ -1493,7 +1493,7 @@ function renderDetails(geoid) {
         <button role="tab" data-tab="data" class="${tab === "data" ? "on" : ""}">All data</button></div>
     </div>
     <div class="insp-body" data-tab="${tab}">
-      <div class="col col-match">${reqStatusHtml(geoid)}${matchHtml(county, r)}</div>
+      <div class="col col-match">${bioHtml(geoid, county)}${reqStatusHtml(geoid)}${matchHtml(county, r)}</div>
       <div class="col col-data">${allDataHtml(county, st)}</div>
     </div>`;
   $(".close", el).addEventListener("click", () => select(null));
@@ -1506,6 +1506,10 @@ function renderDetails(geoid) {
     $$(".card-tabs button", el).forEach((x) => x.classList.toggle("on", x === b));
     $(".insp-body", el).dataset.tab = b.dataset.tab;
   }));
+  $(".bio-more", el)?.addEventListener("click", (e) => {
+    const p = $(".bio-text", el); p.classList.toggle("clamp");
+    e.currentTarget.textContent = p.classList.contains("clamp") ? "Read more" : "Show less";
+  });
   $$(".m-head", el).forEach((b) => b.addEventListener("click", () => {
     const row = b.closest(".m-row");
     row.classList.toggle("open");
@@ -1524,6 +1528,60 @@ function setCardWide(on) {
 }
 
 // ---------- county card helpers ----------
+
+// ---------- county bio ----------
+
+/**
+ * Bios are sentences picked from each county's Wikipedia article by the pipeline
+ * (pipeline/sources/wiki.py), CC BY-SA 4.0. The file is a few MB, so it loads the first time a
+ * county card opens instead of with the map.
+ */
+let bios = null, biosLoading = false;
+function ensureBios() {
+  if (bios || biosLoading) return;
+  biosLoading = true;
+  fetch("data/bios.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : {})).catch(() => ({}))
+    .then((b) => { bios = b; if (selectedId && !$("#details").hidden && $("#details").dataset.kind === "county") renderDetails(selectedId); });
+}
+
+/** Measures where landing in the top or bottom 5% nationally says something about a place. */
+const STANDOUT = [
+  ["ghi_annual", "Sunny", "Cloudy"], ["frost_free_days", "Long growing season", "Short growing season"],
+  ["precip_in", "Wet", "Dry"], ["july_high_f", "Hot summers", "Cool summers"], ["jan_low_f", "Mild winters", "Cold winters"],
+  ["july_dewpoint_f", "Humid summers", "Dry summers"], ["density_per_sqmi", "Densely populated", "Sparsely populated"],
+  ["pop_change_pct", "Fast-growing", "Shrinking"], ["home_value_now", "Expensive homes", "Inexpensive homes"],
+  ["median_age", "Older population", "Younger population"], ["median_income", "High incomes", "Low incomes"],
+  ["pct_bachelors", "Many college graduates", null], ["pct_public_land", "Lots of public land", null],
+  ["relief_m", "Rugged terrain", "Flat terrain"], ["pm25_sat", "Hazy air", "Clean air"],
+  ["small_farms_per_1k", "Many small farms", null], ["pct_water", "Lots of water", null],
+];
+
+/** Up to 4 chips for the county's most extreme national percentiles, e.g. "Sunny · top 2%". */
+function standoutHtml(county) {
+  const hits = [];
+  for (const [m, hi, lo] of STANDOUT) {
+    const p = county.pct?.[m];
+    if (p === null || p === undefined) continue;
+    if (p >= 95 && hi) hits.push([100 - p, `${hi} · top ${Math.max(1, Math.round(100 - p))}%`]);
+    else if (p <= 5 && lo) hits.push([p, `${lo} · bottom ${Math.max(1, Math.round(p))}%`]);
+  }
+  const water = ["ocean_name", "great_lake_name", "lake_name", "river_name"].map((f) => county.raw[f]).filter(Boolean);
+  const chips = hits.sort((a, b) => a[0] - b[0]).slice(0, 4).map(([, t]) => t).concat(water.length ? [`On ${water.slice(0, 2).join(" and ")}`] : []);
+  return chips.length ? `<div class="standout">${chips.map((c) => `<span class="chip-sm">${esc(c)}</span>`).join("")}</div>` : "";
+}
+
+function bioHtml(geoid, county) {
+  ensureBios();
+  const b = bios?.[geoid];
+  const stand = standoutHtml(county);
+  if (!b?.text && !stand) return "";
+  const link = b ? `https://en.wikipedia.org/wiki/${encodeURIComponent(b.title.replace(/ /g, "_"))}` : "";
+  return `<div class="insp-sec bio"><h3>About this county</h3>${stand}
+    ${b?.text ? `<p class="bio-text${b.text.length > 300 ? " clamp" : ""}">${esc(b.text)}</p>
+      ${b.text.length > 300 ? `<button class="link-btn bio-more">Read more</button>` : ""}
+      <div class="muted small bio-src">From Wikipedia, <a href="${link}" target="_blank" rel="noopener">${esc(b.title)}</a>
+        (sentences selected, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>)</div>` : ""}</div>`;
+}
 
 /** National median of a metric over all counties (cached; numbers only). */
 const medianCache = {};
