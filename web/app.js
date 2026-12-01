@@ -81,6 +81,8 @@ const ICON = {
   chev: '<svg class="i chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
   map: '<svg class="i" viewBox="0 0 24 24"><path d="m9 4-6 2v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>',
   x: '<svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+  expand: '<svg class="i" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
+  collapse: '<svg class="i" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
   check: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="m5 12 5 5L20 7"/></svg>',
   ban: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>',
   spark: '<svg class="i" viewBox="0 0 24 24" style="color:var(--accent)"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>',
@@ -496,7 +498,8 @@ document.addEventListener("keydown", (e) => {
     stepState(e.key === "ArrowLeft" ? -1 : 1);
   }
   if (e.key === "Escape" && !typing) {
-    if (selectedId) select(null);
+    if (selectedId && ui.cardWide) setCardWide(false);
+    else if (selectedId) select(null);
     else if (selectedState) selectState(null);
     else if (view) setView(null);
   }
@@ -1451,62 +1454,190 @@ function renderDetails(geoid) {
   const meta = r.total === null ? `<b>Not enough data</b><span class="muted small">${r.nScores} of ${r.needed} scores needed</span>`
     : `<b>${r.passes ? `#${fmtInt(ranks[geoid])} of ${fmtInt(ranked.length)}` : "Not ranked"}</b><span class="muted small">match score out of 100</span>`;
 
-  const crits = settings.criteria.filter((c) => !c.filterOnly);
-  const rowsFor = (list) => list.map((c) => {
-    const s = r.subs[c.id];
-    const vals = c.parts.map((p) => (c.parts.length > 1 && HS.SHORT[p.metric] ? `${HS.SHORT[p.metric]} ` : "") +
-      fmtValue(p, county.raw[p.metric])).join(" · ");
-    // Drive to a city: name the nearest city of the size picked ("to Knoxville, TN"), not every size's city.
-    const sized = c.parts.find((p) => p.sizeOptions);
-    const extra = sized ? (county.raw[sized.metric.replace("drive_min_", "city_")] ? `to ${county.raw[sized.metric.replace("drive_min_", "city_")]}` : "")
-      : (c.extra || []).map((x) => county.raw[x.field]).filter((x) => x !== null && x !== undefined).join(" · ");
-    const [bg] = scoreColors(s);
-    return `<tr class="${HS.isPreferred(c) ? "" : "off"}"><td><div class="cn">${esc(c.label)}</div><div class="cv">${esc(vals)}${extra ? ` · ${esc(extra)}` : ""}</div></td>
-      <td class="sc"><span class="mini-bar"><span style="width:${s === null ? 0 : s}%;background:${bg}"></span></span><b>${s === null ? "–" : Math.round(s)}</b></td></tr>`;
-  }).join("");
-  const on = crits.filter(HS.isPreferred), off = crits.filter((c) => !HS.isPreferred(c));
-
   el.dataset.kind = "county";
+  el.classList.toggle("wide", !!ui.cardWide);
+  const tab = ui.cardTab === "data" ? "data" : "match";
   el.innerHTML = `<div class="insp-head">
-      <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button>
+      <div class="insp-tools">
+        <button class="icon-btn sm expand" aria-label="${ui.cardWide ? "Collapse" : "Expand"}" title="${ui.cardWide ? "Collapse (Esc)" : "Expand"}">${ui.cardWide ? ICON.collapse : ICON.expand}</button>
+        <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button></div>
       <h2>${esc(cname)}</h2><div class="state">${esc(st)}</div>
       <div class="insp-actions"><button class="btn sm zoom-btn">Zoom to county</button>
         <button class="btn sm sat-btn">Satellite view</button>
-        ${stateData?.[st] ? `<button class="btn sm ghost state-btn">${esc(stateData[st].name)} overview</button>` : ""}</div>
+        ${stateData?.[st] ? `<button class="btn sm state-btn">${esc(stateData[st].name)} overview</button>` : ""}</div>
       <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
+      <div class="seg card-tabs" role="tablist">
+        <button role="tab" data-tab="match" class="${tab === "match" ? "on" : ""}">Match</button>
+        <button role="tab" data-tab="data" class="${tab === "data" ? "on" : ""}">All data</button></div>
     </div>
-    ${whyHtml(r)}
-    ${reqStatusHtml(geoid)}
-    <div class="insp-sec"><h3>Your preferences</h3>
-      ${on.length ? `<table class="crit-table">${rowsFor(on)}</table>` : `<p class="note">No preferences on.</p>`}</div>
-    <div class="insp-sec"><details><summary class="muted small" style="cursor:pointer">Everything else (${off.length} not scored, plus reference data)</summary>
-      <table class="crit-table" style="margin-top:6px">${rowsFor(off)}
-      ${HS.INFO_LAYERS.map((l) => `<tr class="off"><td colspan="2"><div class="cn">${esc(l.label)}</div><div class="cv">${l.parts
-        .map((p) => `${esc(p.label)} ${esc(fmtValue(p, county.raw[p.metric]))}`).join(" · ")}</div></td></tr>`).join("")}
-      </table></details></div>`;
+    <div class="insp-body" data-tab="${tab}">
+      <div class="col col-match">${reqStatusHtml(geoid)}${matchHtml(county, r)}</div>
+      <div class="col col-data">${allDataHtml(county, st)}</div>
+    </div>`;
   $(".close", el).addEventListener("click", () => select(null));
+  $(".expand", el).addEventListener("click", () => setCardWide(!ui.cardWide));
   $(".zoom-btn", el).addEventListener("click", () => zoomTo(geoid));
   $(".sat-btn", el).addEventListener("click", () => satelliteView(geoid));
   $(".state-btn", el)?.addEventListener("click", () => { select(null); selectState(st); });
+  $$(".card-tabs button", el).forEach((b) => b.addEventListener("click", () => {
+    ui.cardTab = b.dataset.tab; saveUi();
+    $$(".card-tabs button", el).forEach((x) => x.classList.toggle("on", x === b));
+    $(".insp-body", el).dataset.tab = b.dataset.tab;
+  }));
+  $$(".m-head", el).forEach((b) => b.addEventListener("click", () => {
+    const row = b.closest(".m-row");
+    row.classList.toggle("open");
+    b.setAttribute("aria-expanded", row.classList.contains("open"));
+  }));
   el.hidden = false;
 }
 
+function setCardWide(on) {
+  ui.cardWide = on; saveUi();
+  if (selectedId) {
+    const top = $("#details .insp-body")?.parentElement.scrollTop || 0;
+    renderDetails(selectedId);
+    $("#details").scrollTop = top;
+  }
+}
+
+// ---------- county card helpers ----------
+
+/** National median of a metric over all counties (cached; numbers only). */
+const medianCache = {};
+function usMedian(metric) {
+  if (metric in medianCache) return medianCache[metric];
+  const vals = Object.values(counties).map((c) => c.raw[metric]).filter((v) => typeof v === "number").sort((a, b) => a - b);
+  medianCache[metric] = vals.length ? vals[Math.floor(vals.length / 2)] : null;
+  return medianCache[metric];
+}
+
+/** Plain position among counties: "higher than 72% of counties" or "lower than 99% of counties". */
+function cmpText(part, county) {
+  const p = county.pct?.[part.metric];
+  if (p === null || p === undefined || part.mode === "bool" || part.categorical) return "";
+  const n = (x) => Math.max(1, Math.min(99, Math.round(x)));
+  return p >= 50 ? `higher than ${n(p)}% of counties` : `lower than ${n(100 - p)}% of counties`;
+}
+
+/** How a part counts toward its criterion: "counts double", "reference only", or "". */
+function mixText(crit, part) {
+  if (crit.parts.length < 2) return "";
+  if (!part.mix) return "reference only, not scored";
+  const total = crit.parts.reduce((a, p) => a + (p.mix || 0), 0);
+  return `${Math.round((100 * part.mix) / total)}% of this criterion`;
+}
+
 /**
- * "Why this score": the match score as 50 (an average county) plus what each
- * priority adds or subtracts. The deltas sum exactly to the score.
+ * Match tab: every criterion in one list. Scored ones first, by how much they move the
+ * match score; then the ones that are off, greyed, with their values. A row shows weight and
+ * share of the score, its 0-100 score with an "average county" mark at 50, the points it adds
+ * or takes away, and labeled values; clicking it opens per-measure detail.
  */
-function whyHtml(r) {
-  const ex = HS.explain(settings, r);
-  if (!ex.length) return "";
-  const maxAbs = Math.max(...ex.map((e) => Math.abs(e.delta)), 0.001);
-  const row = (e) => `<div class="why-row"><span class="wl">${esc(e.crit.label)}</span>
-      <span class="wbar"><span class="${e.delta >= 0 ? "up" : "down"}" style="width:${(50 * Math.abs(e.delta)) / maxAbs}%;
-        ${e.delta >= 0 ? "left:50%" : "right:50%"}"></span></span>
-      <span class="wv">${e.delta >= 0 ? "+" : "−"}${Math.abs(e.delta).toFixed(1)}</span></div>`;
-  return `<div class="insp-sec"><h3>Why this score</h3>
-    <p class="note">Starts at 50, an average county. Each preference pushes it up or down by how far its score is from 50, times its weight.</p>
-    ${ex.map(row).join("")}
-    <div class="why-row total"><span class="wl">Match score</span><span></span><span class="wv">${r.total.toFixed(1)}</span></div></div>`;
+function matchHtml(county, r) {
+  const deltas = Object.fromEntries(HS.explain(settings, r).map((e) => [e.crit.id, e.delta]));
+  const shares = HS.shares(settings);
+  const crits = settings.criteria.filter((c) => !c.filterOnly);
+  const scored = crits.filter((c) => HS.isPreferred(c)).sort((a, b) => Math.abs(deltas[b.id] ?? 0) - Math.abs(deltas[a.id] ?? 0));
+  const off = crits.filter((c) => !HS.isPreferred(c));
+  const levelName = { off: "Off", low: "Low", med: "Med", high: "High", must: "Required" };
+
+  const row = (c) => {
+    const s = r.subs[c.id], d = deltas[c.id];
+    const on = HS.isPreferred(c);
+    const [bg] = scoreColors(s);
+    const weight = on ? `${levelName[HS.levelOf(c)]} · ${fmtPct(shares[c.id])} of score` : "Not scored";
+    const delta = on ? (d === undefined ? `<span class="m-delta">no data</span>`
+      : `<span class="m-delta ${d >= 0 ? "up" : "down"}">${d >= 0 ? "+" : "−"}${Math.abs(d).toFixed(1)}</span>`) : "";
+    const vals = c.parts.map((p) => (c.parts.length > 1 && HS.SHORT[p.metric] ? `${HS.SHORT[p.metric]} ` : "") + fmtValue(p, county.raw[p.metric])).join(" · ");
+    const main = c.parts.find((p) => p.mix) || c.parts[0];
+    const cmp = cmpText(main, county);
+    const sized = c.parts.find((p) => p.sizeOptions);
+    const extra = sized ? (county.raw[sized.metric.replace("drive_min_", "city_")] ? `to ${county.raw[sized.metric.replace("drive_min_", "city_")]}` : "")
+      : (c.extra || []).map((x) => county.raw[x.field]).filter((x) => x !== null && x !== undefined && typeof x !== "number").join(" · ");
+    const reqs = c.parts.map((p, i) => [p, HS.reqKey(c, i)]).filter(([p]) => HS.isActive(p));
+    const detail = `<table class="m-parts"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup><thead><tr><th>Measure</th><th>County</th><th>Median</th><th>Pctile</th></tr></thead><tbody>
+      ${c.parts.map((p) => {
+        const pc = county.pct?.[p.metric];
+        const med = usMedian(p.metric);
+        const how = [p.mode === "band" ? HS.describePart(p) : p.mode === "higher" ? "more is better" : p.mode === "lower" ? "less is better"
+          : p.mode === "bool" ? (p.good === false ? "better without" : "better with") : "", mixText(c, p)].filter(Boolean).join(" · ");
+        return `<tr><td>${esc(p.label)}${how ? `<div class="muted small">${esc(how)}</div>` : ""}</td>
+          <td class="num">${esc(fmtValue(p, county.raw[p.metric]))}</td>
+          <td class="num muted">${med === null || p.mode === "bool" ? "–" : esc(fmtValue(p, med))}</td>
+          <td class="num">${pc === null || pc === undefined || p.mode === "bool" ? "–" : pctBar(pc)}</td></tr>`;
+      }).join("")}</tbody></table>
+      ${reqs.map(([p, key]) => `<div class="m-req">${r.fails.includes(key) ? `<span class="tag fail">Fails</span>` : r.unknown.includes(key) ? `<span class="tag unk">No data</span>` : `<span class="tag pass">Pass</span>`}
+        <span>Filter: ${esc(HS.describeRequire(p).replace(/^Must be: /, ""))}</span></div>`).join("")}
+      <p class="m-help">${esc(c.help || "")}</p>`;
+    return `<div class="m-row ${on ? "" : "off"}">
+      <button class="m-head" aria-expanded="false">
+        <span class="m-name">${esc(c.label)}${ICON.chev}</span><span class="m-weight">${weight}</span>${delta}</button>
+      <div class="m-score"><span class="m-track"><span class="fill" style="width:${s === null ? 0 : s}%;background:${bg}"></span><span class="mid"></span></span>
+        <b>${s === null ? "–" : Math.round(s)}</b></div>
+      <div class="m-vals">${esc(vals)}${extra ? ` · ${esc(extra)}` : ""}${cmp ? `<span class="m-cmp"> · ${esc(cmp)}</span>` : ""}</div>
+      <div class="m-detail">${detail}</div></div>`;
+  };
+  const why = r.total === null ? "" : `<p class="note">Every county starts at 50, an average county. Each preference moves it up or down by how far its own score (0-100, the bar) is from 50, times its share of the score. The points add up to ${r.total.toFixed(1)}. Click a row for each measure, the U.S. median, and the source.</p>`;
+  return `<div class="insp-sec"><h3>How it matches</h3>${why}${scored.map(row).join("") || `<p class="note">No preferences on.</p>`}</div>
+    ${off.length ? `<div class="insp-sec"><h3>Not in your score (${off.length})</h3>
+      <p class="note">Turned off in your preferences; shown for reference.</p>${off.map(row).join("")}</div>` : ""}`;
+}
+
+/** A small percentile bar with its label ("72nd"). */
+function pctBar(pc) {
+  return `<span class="pct"><span class="pct-track"><span style="width:${pc}%"></span></span>${ordinal(Math.round(pc))}</span>`;
+}
+
+/** Numbers that belong to no criterion part, with labels (All data tab). */
+const DATA_EXTRAS = [
+  { theme: "access", label: "Nearest 10k+ town (straight line)", fields: ["nearest_town", "miles_to_town"], fmt: (t, m) => (t ? `${t}, ${fmtNum(Math.round(m))} mi` : null) },
+  { theme: "land", label: "Land area", metric: "land_area_sqmi", unit: "sq mi", digits: 0 },
+  { theme: "land", label: "All public land, any access (share of county)", metric: "pct_public_land", unit: "%", digits: 1 },
+  { theme: "safety", label: "Population covered by crime reporting", metric: "crime_coverage_pct", unit: "%", digits: 0 },
+  { theme: "cost", label: "Home value source", fields: ["home_value_src"], fmt: (x) => x },
+  { theme: "water", label: "Named water nearby", fields: ["ocean_name", "great_lake_name", "lake_name", "river_name"],
+    fmt: (...xs) => xs.filter(Boolean).join(" · ") || "none" },
+];
+
+/**
+ * All data tab: every number we have for the county, grouped like the Preferences panel,
+ * each with the U.S. median and its national percentile. Includes measures not used in any
+ * score (reference parts, drive times to every city size, land area, data coverage).
+ */
+function allDataHtml(county, st) {
+  const line = (label, val, part, note = "") => {
+    const pc = part ? county.pct?.[part.metric] : null;
+    const med = part && part.mode !== "bool" ? usMedian(part.metric) : null;
+    return `<tr><td>${esc(label)}${note ? `<div class="muted small">${esc(note)}</div>` : ""}</td><td class="num">${esc(val)}</td>
+      <td class="num muted">${med === null ? "–" : esc(fmtValue(part, med))}</td>
+      <td class="num">${pc === null || pc === undefined || part.mode === "bool" ? "–" : pctBar(pc)}</td></tr>`;
+  };
+  const groups = HS.THEMES.filter((t) => t.id !== "location").map((t) => {
+    const rows = [];
+    for (const c of settings.criteria.filter((x) => x.theme === t.id && !x.filterOnly)) {
+      for (const p of c.parts) {
+        if (p.sizeOptions) {   // drive time: every city size, with the city's name
+          for (const [m, size] of Object.entries(p.sizeOptions)) {
+            const city = county.raw[m.replace("drive_min_", "city_")];
+            rows.push(line(`Drive to the nearest ${size} city`, fmtValue(p, county.raw[m]), { ...p, metric: m }, city || ""));
+          }
+          continue;
+        }
+        rows.push(line(c.parts.length > 1 ? `${c.label}: ${p.label}` : p.label, fmtValue(p, county.raw[p.metric]), p,
+          (c.extra || []).filter((x) => p === c.parts[0] && typeof county.raw[x.field] === "string").map((x) => `${x.label}: ${county.raw[x.field]}`).join(" · ")));
+      }
+    }
+    for (const x of DATA_EXTRAS.filter((d) => d.theme === t.id)) {
+      if (x.metric) rows.push(line(x.label, fmtValue(x, county.raw[x.metric]), x));
+      else { const v = x.fmt(...x.fields.map((f) => county.raw[f])); if (v) rows.push(line(x.label, v, null)); }
+    }
+    if (t.id === "people") for (const l of HS.INFO_LAYERS) for (const p of l.parts) rows.push(line(`${p.label} (race/ethnicity)`, fmtValue(p, county.raw[p.metric]), p));
+    return rows.length ? `<tbody><tr class="grp"><th colspan="4">${esc(t.label)}</th></tr>${rows.join("")}</tbody>` : "";
+  }).join("");
+  return `<div class="insp-sec"><h3>All data</h3>
+    <p class="note">Every measure we have for this county, scored or not. Median: the middle of all 3,109 counties. Pctile: share of counties with a lower value (higher is not always better).</p>
+    <table class="data-table"><colgroup><col class="c1"><col class="c2"><col class="c3"><col class="c4"></colgroup><thead><tr><th>Measure</th><th>County</th><th>Median</th><th>Pctile</th></tr></thead>${groups}</table></div>`;
 }
 
 /** Every active must-have for this county: passes, fails (by how much), or can't check. */
