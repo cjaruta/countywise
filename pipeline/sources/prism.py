@@ -52,9 +52,11 @@ def download() -> None:
 
 def load(engine: Engine, states: list[str]) -> None:
     """County means: precipitation in inches, temperatures and dew point in degrees F."""
-    zonal.extract(engine, states, _raster(*NORMALS["precip_in"]), "precip_in", scale=1 / MM_PER_INCH)
-    counties = zonal.counties_for(engine, states)
+    # weighted by where people live; whole-county means kept as <metric>_area.
+    zonal.extract(engine, states, _raster(*NORMALS["precip_in"]), "precip_in", scale=1 / MM_PER_INCH,
+                  by_people=True, keep_area=True)
     for metric in ("july_high_f", "jan_low_f", "july_dewpoint_f"):
-        log.info("Zonal mean of %s -> %s", _raster(*NORMALS[metric]), metric)
-        celsius = zonal.county_means(_raster(*NORMALS[metric]), counties)
-        raw.save(engine, metric, celsius * 9 / 5 + 32)
+        log.info("Zonal mean of %s -> %s (where people live)", _raster(*NORMALS[metric]), metric)
+        people, area = zonal.both_means(engine, states, _raster(*NORMALS[metric]))
+        raw.save(engine, metric, people * 9 / 5 + 32)
+        raw.save(engine, f"{metric}_area", area * 9 / 5 + 32)

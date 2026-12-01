@@ -73,4 +73,4 @@ def load(engine: Engine, states: list[str]) -> None:
         log.warning("SatPM2.5 files missing for %s in %s; clean air uses CHR only", missing, DIR)
         return
     build_mean()
-    zonal.extract(engine, states, str(MEAN_TIF), "pm25_sat")
+    zonal.extract(engine, states, str(MEAN_TIF), "pm25_sat", by_people=True, keep_area=True)

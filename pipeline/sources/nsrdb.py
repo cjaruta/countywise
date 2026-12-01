@@ -65,6 +65,6 @@ def power_annual_ghi(geoid: str) -> float | None:
 
 def load(engine: Engine, states: list[str]) -> None:
     """County means of annual GHI and of Dec, Jan, Feb GHI (winter is combined in SQL)."""
-    zonal.extract(engine, states, ANNUAL, "ghi_annual")
+    zonal.extract(engine, states, ANNUAL, "ghi_annual", by_people=True, keep_area=True)
     for month, path in MONTHLY.items():
-        zonal.extract(engine, states, path, f"ghi_{month}", scale=W_PER_M2_TO_KWH_PER_DAY)
+        zonal.extract(engine, states, path, f"ghi_{month}", scale=W_PER_M2_TO_KWH_PER_DAY, by_people=True)

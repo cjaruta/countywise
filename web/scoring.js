@@ -114,20 +114,20 @@ HS.DEFAULT_CRITERIA = [
     help: "Limit the search to a region or to states you pick. A filter only: it never changes scores.",
     parts: [{ metric: "state", label: "State", unit: "", mode: "set", mix: 0, categorical: true }] },
   { id: "solar", label: "Solar", theme: "climate", weight: 0,
-    help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power.",
+    help: "Average daily sunlight (GHI). Winter sun matters most for off-grid power. Averaged where the county's people live (Census 2020 block groups), not over empty mountains or desert; the whole-county average is in All data.",
     parts: [
       { metric: "ghi_winter", ramp: "sun", label: "Winter sun (Dec-Feb)", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 2,
         reqDefault: { min: 2.4 } },
       { metric: "ghi_annual", ramp: "sun", label: "Annual sun", unit: "kWh/m²/day", digits: 2, mode: "higher", mix: 1 },
     ] },
   { id: "growing", label: "Growing season", theme: "climate", weight: 0,
-    help: "Median days between the last spring and first fall freeze (32°F), 1991-2020.",
+    help: "Median days between the last spring and first fall freeze (32°F), 1991-2020. Averaged where the county's people live (Census 2020 block groups), not over empty mountains or desert; the whole-county average is in All data.",
     parts: [
       { metric: "frost_free_days", ramp: "fertile", label: "Frost-free days", unit: "days", digits: 0, mode: "higher", mix: 1,
         reqDefault: { min: 150 } },
     ] },
   { id: "rain", label: "Rainfall", theme: "climate", weight: 0,
-    help: "Average annual precipitation. Too dry means irrigation; too wet means mud and disease.",
+    help: "Average annual precipitation. Too dry means irrigation; too wet means mud and disease. Averaged where the county's people live (Census 2020 block groups), not over empty mountains or desert; the whole-county average is in All data.",
     parts: [
       { metric: "precip_in", ramp: "water", label: "Annual precipitation", unit: "in", digits: 1, mode: "band", mix: 1,
         curve: [[10, 0], [20, 20], [25, 60], [30, 100], [55, 100], [80, 50], [110, 0]], reqDefault: { min: 25, max: 60 } },
@@ -138,7 +138,7 @@ HS.DEFAULT_CRITERIA = [
       reqDefault: { max: 10 } }] },
   // Everyday comfort: off by default; the general-home presets and the search turn them on.
   { id: "summer", label: "Comfortable summers", theme: "climate", weight: 4,
-    help: "Average July high and July dew point, 1991-2020 (PRISM). Full marks for highs of 76-86°F. Dew point is how sticky the air feels: under 55°F is dry, 65°F is humid, over 70°F is muggy.",
+    help: "Average July high and July dew point, 1991-2020 (PRISM). Full marks for highs of 76-86°F. Dew point is how sticky the air feels: under 55°F is dry, 65°F is humid, over 70°F is muggy. Averaged where the county's people live (Census 2020 block groups), not over empty mountains or desert; the whole-county average is in All data.",
     parts: [
       { metric: "july_high_f", ramp: "temp", label: "July average high", unit: "°F", digits: 0, mode: "band", mix: 2,
         curve: [[60, 40], [70, 85], [76, 100], [86, 100], [92, 55], [100, 15], [108, 0]], reqDefault: { max: 90 } },
@@ -146,7 +146,7 @@ HS.DEFAULT_CRITERIA = [
         reqDefault: { max: 65 } },
     ] },
   { id: "winter", label: "Mild winters", theme: "climate", weight: 4,
-    help: "Average January low, 1991-2020 (PRISM). Warmer is better by default. Pick ideal range under details for real but not brutal winters (full marks for lows of 12-28°F).",
+    help: "Average January low, 1991-2020 (PRISM). Warmer is better by default. Pick ideal range under details for real but not brutal winters (full marks for lows of 12-28°F). Averaged where the county's people live (Census 2020 block groups), not over empty mountains or desert; the whole-county average is in All data.",
     parts: [
       { metric: "jan_low_f", ramp: "temp", label: "January average low", unit: "°F", digits: 0, mode: "higher", mix: 1,
         curve: [[-15, 0], [0, 40], [12, 100], [28, 100], [38, 50], [50, 20]], reqDefault: { min: 20 } },
@@ -308,7 +308,7 @@ HS.DEFAULT_CRITERIA = [
         reqDefault: { max: 0.15 } },
     ] },
   { id: "air", label: "Clean air", theme: "environment", weight: 3,
-    help: "Average fine particulate pollution (PM2.5), two estimates: a satellite-based 2022-2024 average over the county (WashU SatPM2.5 V6.GL.03: satellite aerosol data plus a chemistry model, calibrated to ground monitors; counts double) and County Health Rankings 2025 (CDC/EPA model fused with monitors, 2020 data, which includes that year's West Coast wildfire smoke). EPA's annual health standard is 9 µg/m³.",
+    help: "Average fine particulate pollution (PM2.5), two estimates: a satellite-based 2022-2024 average where the county's people live (WashU SatPM2.5 V6.GL.03: satellite aerosol data plus a chemistry model, calibrated to ground monitors; counts double) and County Health Rankings 2025 (CDC/EPA model fused with monitors, 2020 data, which includes that year's West Coast wildfire smoke). EPA's annual health standard is 9 µg/m³.",
     parts: [
       { metric: "pm25_sat", label: "PM2.5, satellite 2022-2024", unit: "µg/m³", digits: 1, mode: "lower", mix: 2, ramp: "haze",
         reqDefault: { max: 9 } },

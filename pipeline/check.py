@@ -86,7 +86,7 @@ def check_metrics(conn) -> None:
 # NULL shares reflect known gaps: SSURGO survey coverage, NASS suppression and
 # Virginia's independent cities (no Census of Agriculture data).
 RANGES = {
-    "precip_in": (3, 200, 0),
+    "precip_in": (2, 200, 0),
     # county means, so milder than point records. July high: Pacific coast ~60 F to desert ~110 F.
     "july_high_f": (55, 115, 0), "jan_low_f": (-15, 65, 0), "july_dewpoint_f": (25, 80, 0),
     "pct_public_land": (0, 100, 0), "pct_public_open": (0, 100, 0), "pct_federal_land": (0, 100, 0),
@@ -404,6 +404,36 @@ def check_farmland_trend(conn) -> None:
        f"farmland trend: {n} counties brought forward from 2022, growth x{lo:.2f} to x{hi:.2f}")
 
 
+def check_people_weighting(conn) -> None:
+    """Where-people-live means sit closer to the NOAA stations inside each county.
+
+    Weather stations are mostly where people are, so a county's people-weighted January low and
+    July high should match its own stations at least as well as the whole-area mean does,
+    especially in mountain counties. Also two known counties move the expected way.
+    """
+    rows = conn.execute(text("""SELECT m.geoid, avg(s.jan_tmin_f), avg(s.jul_tmax_f),
+            max(m.jan_low_f), max(m.jan_low_f_area), max(m.july_high_f), max(m.july_high_f_area),
+            max(m.relief_m)
+        FROM noaa_climate_stations s JOIN counties c ON ST_Intersects(c.geom, s.geom)
+        JOIN county_metrics m USING (geoid) GROUP BY m.geoid""")).all()
+    def mae(i_sta, i_val, only=None):
+        e = [abs(r[i_val] - r[i_sta]) for r in rows if r[i_sta] is not None and r[i_val] is not None and (only is None or only(r))]
+        return float(np.median(e)), len(e)
+    hilly = lambda r: r[7] is not None and r[7] > 500
+    jp, n = mae(1, 3); ja, _ = mae(1, 4); hp, nh = mae(1, 3, hilly); ha, _ = mae(1, 4, hilly)
+    tp, _ = mae(2, 5); ta, _ = mae(2, 6)
+    # January lows tie overall (cold air pools in valleys where towns sit); the gain is in July and mountain counties.
+    ok(jp <= ja + 0.05 and hp < ha and tp <= ta,
+       f"where people live: county vs its NOAA stations, January low median error {jp:.2f} F (whole area {ja:.2f}), "
+       f"mountain counties {hp:.2f} vs {ha:.2f} (n={nh}), July high {tp:.2f} vs {ta:.2f} ({n} counties)")
+    sev, sev_a, kern, kern_a = conn.execute(text("""SELECT
+        max(frost_free_days) FILTER (WHERE geoid = '47155'), max(frost_free_days_area) FILTER (WHERE geoid = '47155'),
+        max(pm25_sat) FILTER (WHERE geoid = '06029'), max(pm25_sat_area) FILTER (WHERE geoid = '06029')
+        FROM county_metrics""")).one()
+    ok(sev > sev_a and kern > kern_a,
+       f"where people live: Sevier TN frost-free {sev:.0f} days (whole county {sev_a:.0f}); Kern CA PM2.5 {kern:.1f} (whole county {kern_a:.1f})")
+
+
 def check_drinking_water(conn) -> None:
     """EPA water agrees in direction with the CHR yes/no flag built from the same SDWIS data."""
     flagged, clean = conn.execute(text("""SELECT
@@ -509,6 +539,7 @@ def main() -> int:
             check_broadband(conn)
             check_pm25(conn)
             check_farmland_trend(conn)
+            check_people_weighting(conn)
             check_export(conn)
             check_states(conn)
         check_web_basemap()

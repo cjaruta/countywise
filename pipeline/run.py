@@ -4,7 +4,7 @@ import argparse
 import logging
 import time
 
-from pipeline import export, metrics
+from pipeline import export, metrics, zonal
 from pipeline.db import get_engine
 from pipeline.sources import acag, acs, bls, census, chr, drivetime, drought, epa, ers, fcc, fema, fbi, gridmet, homevalue, hospitals, hud, nass, nassland, noaa, nsrdb, padus, popest, prism, ssurgo, statedata, terrain, urban, water
 from pipeline.sql import run_sql_file
@@ -31,7 +31,7 @@ def main() -> None:
                                   popest.download(), ers.download(), acs.download(),
                                   fema.download(), nass.download(), urban.download(),
                                   chr.download(), fbi.download(), water.download(),
-                                  statedata.download(), padus.download(), hud.download(), homevalue.download(), epa.download(), hospitals.download(), nassland.download())),
+                                  statedata.download(), padus.download(), hud.download(), homevalue.download(), epa.download(), hospitals.download(), nassland.download(), zonal.download_people())),
         ("schema", lambda: [run_sql_file(engine, f) for f in ("schema.sql", "functions.sql", "income_tax.sql")]),
         ("load", lambda: census.load(engine, states)),
         ("precipitation", lambda: prism.load(engine, states)),

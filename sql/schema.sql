@@ -46,6 +46,13 @@ ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_bb_100_20 double precisi
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_fiber double precision;
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pm25_sat double precision;   -- WashU SatPM2.5 V6.GL.03, 2022-2024
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS farmland_value_now double precision;   -- 2022 x NASS state growth
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS frost_free_days_area double precision;   -- whole-county mean
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS precip_in_area double precision;   -- whole-county mean
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS july_high_f_area double precision;   -- whole-county mean
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS jan_low_f_area double precision;   -- whole-county mean
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS july_dewpoint_f_area double precision;   -- whole-county mean
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS ghi_annual_area double precision;   -- whole-county mean
+ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pm25_sat_area double precision;   -- whole-county mean
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS fmr_2br double precision;   -- HUD FY2026 2-bedroom Fair Market Rent
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_land double precision;   -- PAD-US 4.1 (% of county)
 ALTER TABLE county_metrics ADD COLUMN IF NOT EXISTS pct_public_open double precision;   -- PAD-US 4.1 (% of county)

@@ -1601,6 +1601,14 @@ function pctBar(pc) {
 const DATA_EXTRAS = [
   { theme: "access", label: "Nearest 10k+ town (straight line)", fields: ["nearest_town", "miles_to_town"], fmt: (t, m) => (t ? `${t}, ${fmtNum(Math.round(m))} mi` : null) },
   { theme: "land", label: "Land area", metric: "land_area_sqmi", unit: "sq mi", digits: 0 },
+  // climate and air are averaged where people live; these are the whole-county averages.
+  { theme: "climate", label: "Frost-free days, whole-county average", metric: "frost_free_days_area", unit: "days", digits: 0 },
+  { theme: "climate", label: "Annual precipitation, whole-county average", metric: "precip_in_area", unit: "in", digits: 1 },
+  { theme: "climate", label: "July average high, whole-county average", metric: "july_high_f_area", unit: "°F", digits: 0 },
+  { theme: "climate", label: "July dew point, whole-county average", metric: "july_dewpoint_f_area", unit: "°F", digits: 0 },
+  { theme: "climate", label: "January average low, whole-county average", metric: "jan_low_f_area", unit: "°F", digits: 0 },
+  { theme: "climate", label: "Annual sun, whole-county average", metric: "ghi_annual_area", unit: "kWh/m²/day", digits: 2 },
+  { theme: "environment", label: "PM2.5 satellite, whole-county average", metric: "pm25_sat_area", unit: "µg/m³", digits: 1 },
   { theme: "land", label: "All public land, any access (share of county)", metric: "pct_public_land", unit: "%", digits: 1 },
   { theme: "safety", label: "Population covered by crime reporting", metric: "crime_coverage_pct", unit: "%", digits: 0 },
   { theme: "cost", label: "Home value source", fields: ["home_value_src"], fmt: (x) => x },

@@ -58,6 +58,7 @@ RAW = {
     "pct_bb_100_20": 1, "pct_fiber": 0,
     "pm25_sat": 1,
     "farmland_value_now": 0,
+    "frost_free_days_area": 0, "precip_in_area": 1, "july_high_f_area": 0, "jan_low_f_area": 0, "july_dewpoint_f_area": 0, "ghi_annual_area": 2, "pm25_sat_area": 1,   # whole-county means
     "pct_lcc_1_3": 1, "pct_prime": 1, "pct_gentle_slope": 1, "relief_m": 1,
     "density_per_sqmi": 1, "rucc_2023": 0, "miles_to_town": 2, "pop_change_pct": 2,
     "home_value": 0, "farmland_value_acre": 0, "loss_rate_pct": 4, "small_farms_per_1k": 2,

@@ -101,4 +101,4 @@ def build_raster() -> None:
 def load(engine: Engine, states: list[str]) -> None:
     """Build the national grid if needed, then average it over each county."""
     build_raster()
-    zonal.extract(engine, states, str(OUT), "frost_free_days")
+    zonal.extract(engine, states, str(OUT), "frost_free_days", by_people=True, keep_area=True)

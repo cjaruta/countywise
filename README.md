@@ -86,6 +86,7 @@ make serve                   # http://localhost:8000
 | Water (lakes) | [HydroLAKES v1.0](https://www.hydrosheds.org/products/hydrolakes) (Messager et al. 2016, HydroSHEDS), combined with Natural Earth 1:10m lakes | v1.0 | lakes of 10+ ha | CC-BY 4.0 / public domain |
 | Water (rivers) | [Natural Earth](https://www.naturalearthdata.com/) 1:10m rivers | v5 | 1:10,000,000 | Public domain |
 | Water share | Census county ALAND / AWATER | 2025 | county | Public domain |
+| Where people live (weights for climate and air) | [Census 2020 block group centers of population](https://www2.census.gov/geo/docs/reference/cenpop2020/blkgrp/) | 2020 | ~237,000 block groups | Public domain |
 | Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
 | Satellite imagery (zoomed in) | [USGS The National Map imagery](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer) (USDA NAIP) | refreshed 2024 | ~1 m | Public domain |
@@ -98,6 +99,7 @@ make serve                   # http://localhost:8000
 
 ## How accuracy is checked
 `make check` (a few seconds) tests the real outputs on every run, including:
+- Where-people-live climate against each county's own NOAA stations (July high 0.58 F median error vs 0.66 for whole-county averages; mountain counties 1.29 vs 1.41).
 - Climate grids against NOAA station normals: rain within 2.5% (median), July high 0.6 F, January low 1.0 F, frost-free days about a week.
 - Public land against Congressional Research Service state federal-land shares (14 states, within 5 points).
 - Soil scores filled by map sampling against the full tabulation (25 counties, within 2 points).
@@ -107,7 +109,7 @@ make serve                   # http://localhost:8000
 Where two independent sources exist they are blended (rent: ACS + HUD; unemployment: BLS + ACS; lakes: HydroLAKES + Natural Earth) or one fills the other's gaps (home values: Zillow, else ACS x FHFA growth).
 
 ## Limitations
-- County averages hide variation inside large or mountainous counties.
+- Climate and air are averaged where each county's people live (Census 2020 block groups); land measures (soil, terrain, public land) are whole-county. Either way, one number hides variation inside large counties.
 - Percentile scores are relative to the counties loaded.
 - Drive times use OpenStreetMap roads with no traffic, from each county's population center; rural times tend to run long.
 - Home values: Zillow's file must be re-downloaded by hand to refresh; FHFA's county indexes are labeled developmental.
