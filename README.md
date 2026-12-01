@@ -2,14 +2,40 @@
 
 **Find where you'd thrive, county by county.**
 
-Countywise scores all 3,109 counties in the lower 48 U.S. states on what matters to you (cost of living, rent, jobs, climate and comfort, safety, schools and families, healthcare, internet, drive time to cities, land, water, public land, and more) and shows the results on an interactive map. Start from a profile (Balanced everyday living, Family home, Remote worker, Retirement, Homestead, Off-grid homestead, ...), describe what you want in plain words, or set every weight and filter yourself. Built entirely from free, public data; every number links back to its source.
+Countywise scores all 3,109 counties in the lower 48 U.S. states on what matters to you and shows the result on an interactive map. Cost of living, rent, jobs, climate and comfort, safety, healthcare, internet, drive time to cities, schools and families, land, water and public land are all covered: 34 criteria built from about 80 measures. Start from a profile (Balanced everyday living, Family home, Remote worker, Retirement, Homestead, Off-grid homestead, ...), describe what you want in plain words, or set every weight and filter yourself. Everything is built from free, public data, and every number links back to its source.
 
 Formerly Homestead Scout: it started as a homesteading tool, and homesteading remains one of its profiles.
 
-Status: work in progress. All 3,109 counties in the lower 48 are scored; deployment coming.
+Status: complete for the lower 48 and runs locally; a public site is coming.
+
+![Map of all 3,109 counties colored by match score, with the Preferences panel](assets/map.png)
+
+## What you can do
+- **Weigh what matters.** Set each criterion to Off, Low, Med, High or Require. Require also makes it a filter (for example "homes under $300,000" or "within an hour of a 1M+ metro").
+- **Describe it in words.** For example "a small town near a lake in the Southeast, under $250k, low crime, fast internet". The search shows exactly what it understood and what it didn't.
+- **See why a county scores what it does.** Each criterion's weight, its 0-100 score, the points it adds or takes away, the real numbers behind it, the U.S. median and the source. Expand the card to read every measure for the county.
+- **Compare states.** Population, taxes, home prices, politics and land, with the best-matching counties in each state.
+
+![Expanded county card: how each criterion matches, and every measure with U.S. median and percentile](assets/county-card.png)
+
+![State overview card in dark mode](assets/state-card.png)
 
 ## How it works
-A Python pipeline downloads each public dataset once, loads it into PostGIS, turns it into one number per county, and scores each criterion 0-100 in SQL. A static MapLibre page (county shapes as PMTiles vector tiles) scores counties in the browser using your weights and your own scoring preferences: more/less is better, or an ideal range you draw. tippecanoe runs in Docker.
+
+```mermaid
+flowchart LR
+  A["Public sources<br/>(Census, USDA, NOAA, PRISM, FCC,<br/>EPA, FBI, BLS, HUD, Zillow, ...)"] -->|download once, cache| B["data/raw/"]
+  B --> C["Python loaders<br/>pipeline/sources/*.py"]
+  C -->|one value per county| D[("PostGIS<br/>raw_values")]
+  D -->|"sql/metrics.sql<br/>sql/percentiles.sql"| E[("county_metrics<br/>+ percentiles")]
+  E --> F["make check<br/>(sanity and accuracy tests)"]
+  E -->|export| G["web/data<br/>metrics.json + PMTiles"]
+  G --> H["Browser: MapLibre map,<br/>scoring with your weights"]
+```
+
+- **Pipeline (Python + SQL):** each source has a loader that turns its data into one number per county. Rasters such as climate grids are averaged over each county's area; points such as hospitals are routed by road; tables are joined on the 5-digit county FIPS code. Values land in PostGIS, and SQL builds the metrics table and each metric's national percentile.
+- **Two sources where possible:** independent sources are blended (rent: Census + HUD; unemployment: BLS + Census; internet: FCC availability + subscriptions; air: satellite + CDC/EPA). Otherwise one fills the other's gaps (home values: Zillow, else Census x FHFA growth).
+- **Scoring in the browser:** the site is static (no server). It loads every county's numbers once and scores them as you change weights, so the map updates instantly. County shapes are PMTiles vector tiles built with tippecanoe.
 
 ## Run it locally
 Requires Docker and [uv](https://docs.astral.sh/uv/).
@@ -88,3 +114,6 @@ Where two independent sources exist they are blended (rent: ACS + HUD; unemploym
 - Crime rates cover city and county police only; counties under 50% reporting in every year 2022-2025 have no rate.
 - Broadband availability is what providers report to the FCC, which can overstate service; satellite is left out because it is reported nearly everywhere.
 - Soil scores for 96 counties (where USDA's county acreage table is empty or thin) are estimated from 400 sampled map points, about +/-2.5 points.
+
+## License
+Code: MIT (see `LICENSE`). Data belongs to its sources and keeps their terms (table above). Several require attribution, which the site's About panel gives: Zillow (home values), WashU SatPM2.5 (CC BY 4.0), HydroLAKES (CC BY 4.0), County Health Rankings, PRISM, OpenStreetMap (ODbL) and openrouteservice.

@@ -656,3 +656,9 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
   .inspector.wide .insp-body[data-tab="match"] .col-data, .inspector.wide .insp-body[data-tab="data"] .col-match { display: none !important; }
   .inspector.wide .col-match { border-right: none; }
 }
+/* Numbers never break mid-number (only at spaces, e.g. before a unit). */
+.m-parts td.num, .data-table td.num { overflow-wrap: normal; word-break: normal; }
+.m-parts col.c1 { width: 38%; }
+.m-parts col.c2, .m-parts col.c3 { width: 23%; }
+.m-parts col.c4 { width: 16%; }
+.m-parts .pct-track { display: none; }

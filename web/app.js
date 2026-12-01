@@ -110,7 +110,8 @@ function fmtValue(part, v) {
   if (part.mode === "bool" || typeof v === "boolean") return v ? "yes" : "no";
   if (typeof v === "string") return v;
   const n = Number(v).toLocaleString(undefined, { maximumFractionDigits: part.digits ?? 2, minimumFractionDigits: 0 });
-  if ((part.unit || "").startsWith("$")) return "$" + n + part.unit.slice(1);   // $, $/acre, $/month
+  // $, $/acre, $/month; a zero-width space lets "$10,600/acre" wrap before "/acre" in narrow tables.
+  if ((part.unit || "").startsWith("$")) return "$" + n + (part.unit.length > 1 ? "\u200b" + part.unit.slice(1) : "");
   if (part.unit === "°F") return `${n}°F`;
   return part.unit ? `${n} ${part.unit}` : n;
 }
