@@ -68,6 +68,7 @@ make serve                   # http://localhost:8000
 | State: 2024 presidential vote | [MIT Election Data and Science Lab](https://doi.org/10.7910/DVN/42MVDX), U.S. President 1976-2024 | 2024 | state | CC0 |
 | State: income and sales tax | Tax Foundation 2026 [income tax](https://taxfoundation.org/data/all/state/state-income-tax-rates-2026/) and [sales tax](https://taxfoundation.org/data/all/state/sales-tax-rates/) tables, hand-entered in `sql/state_facts.sql` | Jan 1, 2026 | state | Facts, cited |
 | State: party control | [NCSL State Partisan Composition](https://www.ncsl.org/about-state-legislatures/state-partisan-composition), hand-entered | Oct 2026 | state | Facts, cited |
+| State: party control from January 2027 | [NCSL 2026 election results](https://www.ncsl.org/news/details/2026-state-legislative-elections-the-results-and-what-they-mean), hand-entered flips; unofficial until certified | Nov 19, 2026 | state | Facts, cited |
 
 ## How accuracy is checked
 `make check` (a few seconds) tests the real outputs on every run, including:
