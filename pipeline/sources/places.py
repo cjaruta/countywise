@@ -40,7 +40,7 @@ def short_name(name: str) -> str:
     return re.sub(r", [^,]+ County$", "", name)   # 'Lynchburg, Moore County' (consolidated government)
 
 
-def largest_towns(n: int = 3) -> dict[str, list[list]]:
+def largest_towns(n: int = 4) -> dict[str, list[list]]:
     """geoid -> [[town, 2025 population], ...], largest first."""
     download()
     df = pd.read_csv(CSV_PATH, encoding="latin-1", dtype=str, usecols=["SUMLEV", "STATE", "COUNTY", "NAME", "POPESTIMATE2025"])

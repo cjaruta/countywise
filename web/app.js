@@ -1576,6 +1576,9 @@ function standoutHtml(county) {
   return chips.length ? `<div class="standout">${chips.join("")}</div>` : "";
 }
 
+/** 44 -> "44 min", 135 -> "2 h 15 min". */
+const fmtDuration = (m) => (m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 60)} h${Math.round(m % 60) ? ` ${Math.round(m % 60)} min` : ""}`);
+
 const BIO_SECTIONS = [["known", "Known for", "star"], ["history", "History", "clock"], ["economy", "Economy", "work"], ["land", "Land and water", "mount"]];
 
 function overviewHtml(geoid, county) {
@@ -1588,23 +1591,34 @@ function overviewHtml(geoid, county) {
   const tile = (label, value, sub = "") => `<div class="ov-tile"><span class="lbl">${label}</span><b>${value ?? "–"}</b>${sub ? `<span class="sub">${sub}</span>` : ""}</div>`;
   const change = f.pop_change === null || f.pop_change === undefined ? ""
     : `<span class="${f.pop_change >= 0 ? "up" : "down"}">${f.pop_change >= 0 ? "+" : "−"}${Math.abs(f.pop_change).toFixed(1)}%</span> since 2020`;
-  const maxTown = Math.max(1, ...(f.towns || []).map((t) => t[1]));
-  const towns = (f.towns || []).length ? `<div class="ov-tile wide"><span class="lbl">Largest towns</span>
-      ${f.towns.map(([n, p]) => `<div class="town"><span>${esc(n)}</span><span class="bar"><i style="width:${Math.max(3, (p / maxTown) * 100)}%"></i></span><span class="num">${fmtInt(p)}</span></div>`).join("")}</div>` : "";
+  const towns = f.towns || [];
+  const [big, ...rest] = towns;
+  const bigTile = big ? tile("Biggest town", esc(big[0]),
+    `${fmtInt(big[1])} people${f.pop ? ` · ${Math.round((big[1] / f.pop) * 100)}% of the county` : ""}`) : tile("Biggest town", null);
+  // Nearest city of 250k+ by road (drive-time data); "in the county" when it is the county's own city.
+  const city = county.raw.city_250k, mins = county.raw.drive_min_250k;
+  const cityTile = city ? tile("Nearest major city", esc(city.replace(/, [A-Z]{2}$/, "")),
+    mins !== null && mins !== undefined ? (mins < 12 ? "250k+ people · in or next to the county" : `250k+ people · ${fmtDuration(mins)} drive`) : "250k+ people") : "";
+  const maxTown = Math.max(1, ...rest.map((t) => t[1]));
+  const others = rest.length ? `<div class="ov-tile wide"><span class="lbl">Other towns</span>
+      ${rest.map(([n, p]) => `<div class="town"><span>${esc(n)}</span><span class="bar"><i style="width:${Math.max(3, (p / maxTown) * 100)}%"></i></span><span class="num">${fmtInt(p)}</span></div>`).join("")}</div>` : "";
   const secs = BIO_SECTIONS.filter(([k]) => b.sections?.[k]?.length).map(([k, label, icon]) => `<section class="ov-sec ${k}">
       <h4>${ICON[icon]}${label}</h4><p>${esc(b.sections[k].join(" "))}</p></section>`).join("");
   const link = b.title ? `https://en.wikipedia.org/wiki/${encodeURIComponent(b.title.replace(/ /g, "_"))}` : "";
   return `<div class="ov">${stand}
     <div class="ov-facts">
       ${tile("Population", f.pop ? fmtInt(f.pop) : null, change)}
+      ${bigTile}
       ${tile("County seat", f.seat ? esc(f.seat) : null)}
-      ${tile("Founded", f.founded)}
+      ${cityTile || tile("Founded", f.founded)}
+      ${cityTile ? tile("Founded", f.founded) : ""}
       ${tile("Named for", f.named ? esc(f.named) : null)}
-      ${towns}
+      ${others}
     </div>
     ${secs || `<p class="muted small">Wikipedia's article on this county has little beyond the facts above.</p>`}
-    <div class="muted small ov-src">Population and towns: Census Bureau 2025 estimates. Seat, founding and namesake: Wikidata.
-      ${b.title ? `Text: sentences selected from Wikipedia, <a href="${link}" target="_blank" rel="noopener">${esc(b.title)}</a>
+    <div class="muted small ov-src">Population and towns: Census Bureau 2025 estimates. Nearest city: OpenStreetMap drive times. Seat, founding and namesake: Wikidata.
+      ${b.title ? `Text: sentences selected from Wikipedia, <a href="${link}" target="_blank" rel="noopener">${esc(b.title)}</a>${b.seat_title
+        ? ` and <a href="https://en.wikipedia.org/wiki/${encodeURIComponent(b.seat_title.replace(/ /g, "_"))}" target="_blank" rel="noopener">${esc(b.seat_title)}</a> ("It" or "The city" replaced by the city's name)` : ""}
       (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>).` : ""}</div>
   </div>`;
 }

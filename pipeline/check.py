@@ -530,6 +530,16 @@ def check_bios() -> None:
     empty = [g for g, b in bios.items() if not b["sections"]]
     text_of = lambda g: " ".join(s for v in bios[g]["sections"].values() for s in v) if g in bios else ""
     spot_ok = all(g not in bios or w in text_of(g) for g, w in {"47127": "Jack Daniel", "47155": "Great Smoky"}.items())
+    # "Known for" must be what the place is known for: expected landmarks, and
+    # never a forecast, study, ranking or election sentence.
+    known_of = lambda g: " ".join(bios[g]["sections"].get("known", [])) if g in bios else None
+    expect = {"47149": "Stones River", "47037": "Music City", "47031": "Bonnaroo", "47127": "Jack Daniel"}
+    known_bad = [g for g in expect if known_of(g) is not None and expect[g] not in known_of(g)]
+    leaks = [g for g, b in bios.items() for x in b["sections"].get("known", []) if wiki.NOT_KNOWN.search(x)]
+    ok(not known_bad and not leaks,
+       f"bios Known for: Rutherford names Stones River, Davidson Music City, Coffee Bonnaroo, Moore Jack Daniel; "
+       f"{sum('known' in b['sections'] for b in bios.values())} of {len(bios)} counties have one; no forecast/ranking sentences"
+       + (f"; MISSING in {known_bad}" if known_bad else "") + (f"; LEAKS in {leaks[:5]}" if leaks else ""))
     ok(not any(missing.values()) and per_sec <= 3 and not empty and spot_ok,
        f"bios: {len(bios)} counties; facts missing {{{', '.join(f'{k}: {len(v)}' for k, v in missing.items())}}}, "
        f"no namesake {no_named}; at most {per_sec} sentences per section; {len(empty)} with no section; "
