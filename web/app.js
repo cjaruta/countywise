@@ -83,6 +83,11 @@ const ICON = {
   x: '<svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
   expand: '<svg class="i" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>',
   collapse: '<svg class="i" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>',
+  star: '<svg class="i" viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>',
+  clock: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  work: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/></svg>',
+  mount: '<svg class="i" viewBox="0 0 24 24"><path d="m3 20 6-11 4 7 3-4 5 8z"/></svg>',
+  wave: '<svg class="i" viewBox="0 0 24 24"><path d="M2 12c2.5-3 4.5-3 7 0s4.5 3 7 0 4.5-3 6 0M2 18c2.5-3 4.5-3 7 0s4.5 3 7 0 4.5-3 6 0"/></svg>',
   check: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="m5 12 5 5L20 7"/></svg>',
   ban: '<svg class="i" viewBox="0 0 24 24" style="width:13px;height:13px"><circle cx="12" cy="12" r="9"/><path d="m6 6 12 12"/></svg>',
   spark: '<svg class="i" viewBox="0 0 24 24" style="color:var(--accent)"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/></svg>',
@@ -1478,7 +1483,7 @@ function renderDetails(geoid) {
 
   el.dataset.kind = "county";
   el.classList.toggle("wide", !!ui.cardWide);
-  const tab = ui.cardTab === "data" ? "data" : "match";
+  const tab = ["overview", "match", "data"].includes(ui.cardTab) ? ui.cardTab : "overview";
   el.innerHTML = `<div class="insp-head">
       <div class="insp-tools">
         <button class="icon-btn sm expand" aria-label="${ui.cardWide ? "Collapse" : "Expand"}" title="${ui.cardWide ? "Collapse (Esc)" : "Expand"}">${ui.cardWide ? ICON.collapse : ICON.expand}</button>
@@ -1489,11 +1494,13 @@ function renderDetails(geoid) {
         ${stateData?.[st] ? `<button class="btn sm state-btn">${esc(stateData[st].name)} overview</button>` : ""}</div>
       <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
       <div class="seg card-tabs" role="tablist">
+        <button role="tab" data-tab="overview" class="${tab === "overview" ? "on" : ""}">Overview</button>
         <button role="tab" data-tab="match" class="${tab === "match" ? "on" : ""}">Match</button>
         <button role="tab" data-tab="data" class="${tab === "data" ? "on" : ""}">All data</button></div>
     </div>
     <div class="insp-body" data-tab="${tab}">
-      <div class="col col-match">${bioHtml(geoid, county)}${reqStatusHtml(geoid)}${matchHtml(county, r)}</div>
+      <div class="col col-over">${overviewHtml(geoid, county)}</div>
+      <div class="col col-match">${reqStatusHtml(geoid)}${matchHtml(county, r)}</div>
       <div class="col col-data">${allDataHtml(county, st)}</div>
     </div>`;
   $(".close", el).addEventListener("click", () => select(null));
@@ -1506,10 +1513,6 @@ function renderDetails(geoid) {
     $$(".card-tabs button", el).forEach((x) => x.classList.toggle("on", x === b));
     $(".insp-body", el).dataset.tab = b.dataset.tab;
   }));
-  $(".bio-more", el)?.addEventListener("click", (e) => {
-    const p = $(".bio-text", el); p.classList.toggle("clamp");
-    e.currentTarget.textContent = p.classList.contains("clamp") ? "Read more" : "Show less";
-  });
   $$(".m-head", el).forEach((b) => b.addEventListener("click", () => {
     const row = b.closest(".m-row");
     row.classList.toggle("open");
@@ -1529,12 +1532,13 @@ function setCardWide(on) {
 
 // ---------- county card helpers ----------
 
-// ---------- county bio ----------
+// ---------- county overview: facts, stand-outs, bio ----------
 
 /**
- * Bios are sentences picked from each county's Wikipedia article by the pipeline
- * (pipeline/sources/wiki.py), CC BY-SA 4.0. The file is a few MB, so it loads the first time a
- * county card opens instead of with the map.
+ * bios.json (pipeline/sources/wiki.py) holds, per county, facts from structured sources
+ * (Census population and towns, Wikidata seat/founding/namesake) and up to 2 sentences per
+ * labeled section picked from the county's Wikipedia article (CC BY-SA 4.0). It is a few MB, so
+ * it loads the first time a county card opens instead of with the map.
  */
 let bios = null, biosLoading = false;
 function ensureBios() {
@@ -1544,43 +1548,65 @@ function ensureBios() {
     .then((b) => { bios = b; if (selectedId && !$("#details").hidden && $("#details").dataset.kind === "county") renderDetails(selectedId); });
 }
 
-/** Measures where landing in the top or bottom 5% nationally says something about a place. */
+/** Measures where landing in the national top or bottom 5% says something; [metric, high, low, tone high, tone low]. */
 const STANDOUT = [
-  ["ghi_annual", "Sunny", "Cloudy"], ["frost_free_days", "Long growing season", "Short growing season"],
-  ["precip_in", "Wet", "Dry"], ["july_high_f", "Hot summers", "Cool summers"], ["jan_low_f", "Mild winters", "Cold winters"],
-  ["july_dewpoint_f", "Humid summers", "Dry summers"], ["density_per_sqmi", "Densely populated", "Sparsely populated"],
-  ["pop_change_pct", "Fast-growing", "Shrinking"], ["home_value_now", "Expensive homes", "Inexpensive homes"],
-  ["median_age", "Older population", "Younger population"], ["median_income", "High incomes", "Low incomes"],
-  ["pct_bachelors", "Many college graduates", null], ["pct_public_land", "Lots of public land", null],
-  ["relief_m", "Rugged terrain", "Flat terrain"], ["pm25_sat", "Hazy air", "Clean air"],
-  ["small_farms_per_1k", "Many small farms", null], ["pct_water", "Lots of water", null],
+  ["ghi_annual", "Sunny", "Cloudy", "warm", "cool"], ["frost_free_days", "Long growing season", "Short growing season", "green", "cool"],
+  ["precip_in", "Wet", "Dry", "cool", "warm"], ["july_high_f", "Hot summers", "Cool summers", "warm", "cool"],
+  ["jan_low_f", "Mild winters", "Cold winters", "warm", "cool"], ["july_dewpoint_f", "Humid summers", "Dry summers", "warm", "neutral"],
+  ["density_per_sqmi", "Densely populated", "Sparsely populated", "neutral", "neutral"],
+  ["pop_change_pct", "Fast-growing", "Shrinking", "green", "warm"], ["home_value_now", "Expensive homes", "Inexpensive homes", "warm", "green"],
+  ["median_age", "Older population", "Younger population", "neutral", "neutral"], ["median_income", "High incomes", "Low incomes", "green", "warm"],
+  ["pct_bachelors", "Many college graduates", null, "neutral"], ["pct_public_land", "Lots of public land", null, "green"],
+  ["relief_m", "Rugged terrain", "Flat terrain", "neutral", "neutral"], ["pm25_sat", "Hazy air", "Clean air", "warm", "green"],
+  ["small_farms_per_1k", "Many small farms", null, "green"], ["pct_water", "Lots of water", null, "cool"],
 ];
 
-/** Up to 4 chips for the county's most extreme national percentiles, e.g. "Sunny · top 2%". */
+/** Up to 4 chips for the county's most extreme national percentiles, plus its named water. */
 function standoutHtml(county) {
   const hits = [];
-  for (const [m, hi, lo] of STANDOUT) {
+  for (const [m, hi, lo, th, tl] of STANDOUT) {
     const p = county.pct?.[m];
     if (p === null || p === undefined) continue;
-    if (p >= 95 && hi) hits.push([100 - p, `${hi} · top ${Math.max(1, Math.round(100 - p))}%`]);
-    else if (p <= 5 && lo) hits.push([p, `${lo} · bottom ${Math.max(1, Math.round(p))}%`]);
+    if (p >= 95 && hi) hits.push([100 - p, hi, `top ${Math.max(1, Math.round(100 - p))}%`, th]);
+    else if (p <= 5 && lo) hits.push([p, lo, `bottom ${Math.max(1, Math.round(p))}%`, tl]);
   }
   const water = ["ocean_name", "great_lake_name", "lake_name", "river_name"].map((f) => county.raw[f]).filter(Boolean);
-  const chips = hits.sort((a, b) => a[0] - b[0]).slice(0, 4).map(([, t]) => t).concat(water.length ? [`On ${water.slice(0, 2).join(" and ")}`] : []);
-  return chips.length ? `<div class="standout">${chips.map((c) => `<span class="chip-sm">${esc(c)}</span>`).join("")}</div>` : "";
+  const chips = hits.sort((a, b) => a[0] - b[0]).slice(0, 4).map(([, t, rank, tone]) => `<span class="so ${tone}">${esc(t)}<small>${rank}</small></span>`);
+  if (water.length) chips.push(`<span class="so cool">${ICON.wave}On ${esc(water.slice(0, 2).join(" and "))}</span>`);
+  return chips.length ? `<div class="standout">${chips.join("")}</div>` : "";
 }
 
-function bioHtml(geoid, county) {
+const BIO_SECTIONS = [["known", "Known for", "star"], ["history", "History", "clock"], ["economy", "Economy", "work"], ["land", "Land and water", "mount"]];
+
+function overviewHtml(geoid, county) {
   ensureBios();
   const b = bios?.[geoid];
   const stand = standoutHtml(county);
-  if (!b?.text && !stand) return "";
-  const link = b ? `https://en.wikipedia.org/wiki/${encodeURIComponent(b.title.replace(/ /g, "_"))}` : "";
-  return `<div class="insp-sec bio"><h3>About this county</h3>${stand}
-    ${b?.text ? `<p class="bio-text${b.text.length > 300 ? " clamp" : ""}">${esc(b.text)}</p>
-      ${b.text.length > 300 ? `<button class="link-btn bio-more">Read more</button>` : ""}
-      <div class="muted small bio-src">From Wikipedia, <a href="${link}" target="_blank" rel="noopener">${esc(b.title)}</a>
-        (sentences selected, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>)</div>` : ""}</div>`;
+  if (!bios) return `<div class="ov">${stand}<p class="muted small">Loading county overview...</p></div>`;
+  if (!b) return `<div class="ov">${stand}<p class="muted small">No overview for this county yet.</p></div>`;
+  const f = b.facts || {};
+  const tile = (label, value, sub = "") => `<div class="ov-tile"><span class="lbl">${label}</span><b>${value ?? "–"}</b>${sub ? `<span class="sub">${sub}</span>` : ""}</div>`;
+  const change = f.pop_change === null || f.pop_change === undefined ? ""
+    : `<span class="${f.pop_change >= 0 ? "up" : "down"}">${f.pop_change >= 0 ? "+" : "−"}${Math.abs(f.pop_change).toFixed(1)}%</span> since 2020`;
+  const maxTown = Math.max(1, ...(f.towns || []).map((t) => t[1]));
+  const towns = (f.towns || []).length ? `<div class="ov-tile wide"><span class="lbl">Largest towns</span>
+      ${f.towns.map(([n, p]) => `<div class="town"><span>${esc(n)}</span><span class="bar"><i style="width:${Math.max(3, (p / maxTown) * 100)}%"></i></span><span class="num">${fmtInt(p)}</span></div>`).join("")}</div>` : "";
+  const secs = BIO_SECTIONS.filter(([k]) => b.sections?.[k]?.length).map(([k, label, icon]) => `<section class="ov-sec ${k}">
+      <h4>${ICON[icon]}${label}</h4><p>${esc(b.sections[k].join(" "))}</p></section>`).join("");
+  const link = b.title ? `https://en.wikipedia.org/wiki/${encodeURIComponent(b.title.replace(/ /g, "_"))}` : "";
+  return `<div class="ov">${stand}
+    <div class="ov-facts">
+      ${tile("Population", f.pop ? fmtInt(f.pop) : null, change)}
+      ${tile("County seat", f.seat ? esc(f.seat) : null)}
+      ${tile("Founded", f.founded)}
+      ${tile("Named for", f.named ? esc(f.named) : null)}
+      ${towns}
+    </div>
+    ${secs || `<p class="muted small">Wikipedia's article on this county has little beyond the facts above.</p>`}
+    <div class="muted small ov-src">Population and towns: Census Bureau 2025 estimates. Seat, founding and namesake: Wikidata.
+      ${b.title ? `Text: sentences selected from Wikipedia, <a href="${link}" target="_blank" rel="noopener">${esc(b.title)}</a>
+      (<a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>).` : ""}</div>
+  </div>`;
 }
 
 /** National median of a metric over all counties (cached; numbers only). */

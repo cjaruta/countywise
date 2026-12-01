@@ -516,19 +516,24 @@ def check_web_basemap() -> None:
 
 
 def check_bios() -> None:
-    """County bios: every bio has 1-7 sentences and fits the card; two known counties say
-    what they are known for. Coverage is reported (all 3,109 once the full fetch has run)."""
+    """County overviews: every county has the full facts row (population, seat,
+    founding year, towns) and at least one section; sections hold at most 3 sentences; two known
+    counties say what they are known for. Coverage is reported (all 3,109 once the full fetch has run)."""
     if not wiki.OUT.exists():
         ok(True, "bios: web/data/bios.json not built yet (stage 'bios')")
         return
     bios = json.loads(wiki.OUT.read_text())
-    counts = [len(wiki.split_sentences(b["text"])) for b in bios.values()]
-    longest = max(len(b["text"]) for b in bios.values())
-    spots = {"47127": "Jack Daniel", "47155": "Great Smoky"}
-    spot_ok = all(k not in bios or w in bios[k]["text"] for k, w in spots.items())
-    ok(min(counts) >= 1 and max(counts) <= 7 and longest <= 1300 and spot_ok,
-       f"bios: {len(bios)} counties, {min(counts)}-{max(counts)} sentences (median {sorted(counts)[len(counts) // 2]}), "
-       f"longest {longest} chars, {sum(c < 2 for c in counts)} with one sentence; Moore TN names Jack Daniel, Sevier TN the Smokies")
+    need = ("pop", "seat", "founded", "towns")
+    missing = {k: [g for g, b in bios.items() if b["facts"].get(k) in (None, [])] for k in need}
+    no_named = sum(not b["facts"].get("named") for b in bios.values())
+    per_sec = max(len(wiki.split_sentences(" ".join(v))) for b in bios.values() for v in b["sections"].values())
+    empty = [g for g, b in bios.items() if not b["sections"]]
+    text_of = lambda g: " ".join(s for v in bios[g]["sections"].values() for s in v) if g in bios else ""
+    spot_ok = all(g not in bios or w in text_of(g) for g, w in {"47127": "Jack Daniel", "47155": "Great Smoky"}.items())
+    ok(not any(missing.values()) and per_sec <= 3 and not empty and spot_ok,
+       f"bios: {len(bios)} counties; facts missing {{{', '.join(f'{k}: {len(v)}' for k, v in missing.items())}}}, "
+       f"no namesake {no_named}; at most {per_sec} sentences per section; {len(empty)} with no section; "
+       f"Moore TN names Jack Daniel, Sevier TN the Smokies")
 
 
 def main() -> int:

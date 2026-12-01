@@ -438,7 +438,7 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
 .view-banner b { font-weight: 600; }
 
 .inspector {
-  position: absolute; top: 14px; right: 56px; bottom: 14px; width: 380px; z-index: 7; overflow-y: auto;
+  position: absolute; top: 14px; right: 56px; bottom: 14px; width: 460px; max-width: calc(100vw - 120px); z-index: 7; overflow-y: auto;
   background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg);
   scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent;
 }
@@ -595,12 +595,12 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
 .card-tabs { margin-top: 12px; width: 100%; }
 .card-tabs button { flex: 1; }
 .card-tabs button.on { background: var(--surface); color: var(--text); }
-.insp-body[data-tab="match"] .col-data, .insp-body[data-tab="data"] .col-match { display: none; }
+.insp-body:not([data-tab="overview"]) .col-over, .insp-body:not([data-tab="match"]) .col-match, .insp-body:not([data-tab="data"]) .col-data { display: none; }
 .inspector.wide { left: calc(var(--rail-w) + var(--panel-w) + 14px); width: auto; }
 .inspector.wide .card-tabs { display: none; }
-.inspector.wide .insp-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+.inspector.wide .insp-body { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 1.3fr); }
 .inspector.wide .insp-body .col { display: block !important; min-width: 0; }
-.inspector.wide .col-match { border-right: 1px solid var(--border); }
+.inspector.wide .col-match, .inspector.wide .col-over { border-right: 1px solid var(--border); }
 .inspector.wide .insp-head { display: grid; grid-template-columns: 1fr auto; column-gap: 24px; align-items: end; }
 .inspector.wide .insp-score { margin-top: 0; grid-row: 1 / span 3; grid-column: 2; padding-right: 60px; }
 
@@ -654,7 +654,7 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
   .inspector.wide .insp-head { display: block; }
   .inspector.wide .insp-score { margin-top: 12px; padding-right: 0; }
   .inspector.wide .insp-body { display: block; }
-  .inspector.wide .insp-body[data-tab="match"] .col-data, .inspector.wide .insp-body[data-tab="data"] .col-match { display: none !important; }
+  .inspector.wide .insp-body:not([data-tab="overview"]) .col-over, .inspector.wide .insp-body:not([data-tab="match"]) .col-match, .inspector.wide .insp-body:not([data-tab="data"]) .col-data { display: none !important; }
   .inspector.wide .col-match { border-right: none; }
 }
 /* Numbers never break mid-number (only at spaces, e.g. before a unit). */
@@ -667,15 +667,55 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
 /* a unit never splits; it wraps under its number as a whole ("5.37" over "kWh/m²/day"). */
 .m-parts .unit, .data-table .unit { display: inline-block; white-space: nowrap; font-size: .92em; }
 
-/* county bio (sentences from Wikipedia) and "stands out" chips */
-.bio .standout { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
-.chip-sm { font-size: 11.5px; padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--text); border: 1px solid var(--border); }
-.bio-text { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text); }
-.bio-text.clamp { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.link-btn { background: none; border: 0; padding: 4px 0; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
-.link-btn:hover { text-decoration: underline; }
-.bio-src { margin-top: 6px; }
-.bio-src a { color: var(--text-2); }
-.inspector.wide .bio-text.clamp { display: block; -webkit-line-clamp: unset; overflow: visible; }
-.inspector.wide .bio-more { display: none; }
-@media (max-width: 820px) { .inspector.wide .bio-text.clamp { display: -webkit-box; -webkit-line-clamp: 4; overflow: hidden; } .inspector.wide .bio-more { display: inline; } }
+/* county Overview tab. The bio is set in a serif at a larger size so it reads as the
+   story of the place, distinct from the data text around it. */
+.ov { padding: 16px 18px 20px; }
+.standout { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.so { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; border: 1px solid transparent; }
+.so small { font-weight: 500; opacity: .75; }
+.so .i { width: 14px; height: 14px; }
+.so.warm { background: #fdebd9; color: #8a3b0b; border-color: #f6cfa8; }
+.so.cool { background: #e0ecfb; color: #1d4a80; border-color: #bcd3f2; }
+.so.green { background: #e2f3e4; color: #1f5f2c; border-color: #bfe2c4; }
+.so.neutral { background: var(--surface-2); color: var(--text-2); border-color: var(--border); }
+.ov-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 18px; }
+.ov-tile { background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+.ov-tile.wide { grid-column: 1 / -1; }
+.ov-tile .lbl { display: block; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); margin-bottom: 3px; }
+.ov-tile b { display: block; font-size: 18px; font-weight: 700; letter-spacing: -.01em; line-height: 1.25; overflow-wrap: anywhere; }
+.ov-tile .sub { display: block; font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.ov-tile .up { color: var(--ok); font-weight: 600; } .ov-tile .down { color: var(--danger); font-weight: 600; }
+.town { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13.5px; font-weight: 600; padding: 3px 0; }
+.town span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.town .bar { height: 6px; background: var(--surface-3); border-radius: 3px; overflow: hidden; }
+.town .bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
+.town .num { font-weight: 500; color: var(--text-2); font-size: 12.5px; }
+.ov-sec { margin: 0 0 16px; padding-left: 14px; border-left: 3px solid var(--accent-soft); }
+.ov-sec.known { border-left-color: #e3a23b; } .ov-sec.history { border-left-color: #9b7ad1; }
+.ov-sec.economy { border-left-color: #3f8fd6; } .ov-sec.land { border-left-color: #3fa65a; }
+.ov-sec h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; font-size: 11px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--text-2); }
+.ov-sec h4 .i { width: 14px; height: 14px; }
+.ov-sec.known h4 { color: #b5741a; } .ov-sec.history h4 { color: #7a57b8; } .ov-sec.economy h4 { color: #2f75b5; } .ov-sec.land h4 { color: #2f8a49; }
+.ov-sec p { margin: 0; font-family: "Source Serif 4", Georgia, serif; font-size: 15.5px; line-height: 1.6; color: var(--text); }
+.ov-src { margin-top: 18px; line-height: 1.5; }
+.ov-src a { color: var(--text-2); }
+.inspector.wide .ov-facts { grid-template-columns: 1fr 1fr; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .so.warm { background: #3b2412; color: #f6c08e; border-color: #5c3818; }
+  :root:not([data-theme="light"]) .so.cool { background: #14263d; color: #a9c8f0; border-color: #24426a; }
+  :root:not([data-theme="light"]) .so.green { background: #15301c; color: #a6dcb0; border-color: #24502f; }
+  :root:not([data-theme="light"]) .ov-sec.known h4 { color: #eab45c; } :root:not([data-theme="light"]) .ov-sec.history h4 { color: #b99cf0; }
+  :root:not([data-theme="light"]) .ov-sec.economy h4 { color: #76b4ee; } :root:not([data-theme="light"]) .ov-sec.land h4 { color: #6cc584; } }
+:root[data-theme="dark"] .so.warm { background: #3b2412; color: #f6c08e; border-color: #5c3818; }
+:root[data-theme="dark"] .so.cool { background: #14263d; color: #a9c8f0; border-color: #24426a; }
+:root[data-theme="dark"] .so.green { background: #15301c; color: #a6dcb0; border-color: #24502f; }
+:root[data-theme="dark"] .ov-sec.known h4 { color: #eab45c; } :root[data-theme="dark"] .ov-sec.history h4 { color: #b99cf0; }
+:root[data-theme="dark"] .ov-sec.economy h4 { color: #76b4ee; } :root[data-theme="dark"] .ov-sec.land h4 { color: #6cc584; }
+@media (max-width: 820px) { .ov { padding: 14px 16px 18px; } .ov-sec p { font-size: 15px; } }
+/* Expanded card on screens narrower than 1500 px: Overview and Match side by side, All data
+   full width underneath (three columns squeeze the data table). */
+@media (min-width: 821px) and (max-width: 1499px) {
+  .inspector.wide .insp-body { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .inspector.wide .col-match { border-right: none; }
+  .inspector.wide .col-data { grid-column: 1 / -1; border-top: 1px solid var(--border); }
+}
+@media (max-width: 820px) { .inspector { max-width: none; } }

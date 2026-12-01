@@ -88,6 +88,8 @@ make serve                   # http://localhost:8000
 | Water share | Census county ALAND / AWATER | 2025 | county | Public domain |
 | Where people live (weights for climate and air) | [Census 2020 block group centers of population](https://www2.census.gov/geo/docs/reference/cenpop2020/blkgrp/) | 2020 | ~237,000 block groups | Public domain |
 | Drive time | [openrouteservice](https://openrouteservice.org/) on OpenStreetMap roads | current | county start point | ORS terms; OSM data ODbL |
+| County overview: largest towns | Census Bureau [Vintage 2025 subcounty population estimates](https://www2.census.gov/programs-surveys/popest/datasets/2020-2025/cities/totals/sub-est2025.csv) (incorporated places; New England towns) | 2025 | city/town | Public domain |
+| County overview: seat, founding year, namesake | [Wikidata](https://www.wikidata.org/) properties P36, P571, P138 (namesake falls back to the article's "named for" sentence) | fetched Dec 2026 | county | CC0 |
 | County bios (sentences selected, not rewritten) | [English Wikipedia](https://en.wikipedia.org/) county articles via the MediaWiki API; articles matched by FIPS code from [Wikidata](https://www.wikidata.org/) (property P882) | fetched Dec 2026 | county | Text CC BY-SA 4.0 (bios file `web/data/bios.json` is CC BY-SA 4.0); Wikidata CC0 |
 | Basemap | [OpenFreeMap](https://openfreemap.org/), OpenMapTiles, OpenStreetMap contributors | current | vector tiles | ODbL / CC-BY |
 | Satellite imagery (zoomed in) | [USGS The National Map imagery](https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer) (USDA NAIP) | refreshed 2024 | ~1 m | Public domain |

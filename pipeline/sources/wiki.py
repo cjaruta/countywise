@@ -26,6 +26,7 @@ import requests
 from sqlalchemy import Engine, text
 
 from pipeline.download import RAW_DIR
+from pipeline.sources import places
 
 log = logging.getLogger(__name__)
 
@@ -38,8 +39,9 @@ SPARQL = "https://query.wikidata.org/sparql"
 API = "https://en.wikipedia.org/w/api.php"
 WIKI = "https://en.wikipedia.org/wiki/"
 
-MAX_SENTENCES = 6
-MAX_CHARS = 950
+PER_SECTION = 2          # sentences per labeled section
+SECTION_CHARS = 430      # characters per labeled section
+FACT_PROPS = {"seat": "P36", "founded": "P571", "named": "P138"}   # Wikidata: capital, inception, named after
 
 
 # ---------- download ----------
@@ -63,6 +65,39 @@ def download_index() -> dict[str, str]:
         if fips not in index or re.search(r"County|Parish|Planning_Region", title) and not re.search(r"County|Parish|Planning_Region", index[fips]):
             index[fips] = title
     return index
+
+
+def download_facts() -> dict[str, dict]:
+    """FIPS code -> {seat, founded, named} from Wikidata, one small query per property (cached).
+
+    One combined query timed out (HTTP 502), so each property is asked for separately.
+    """
+    facts: dict[str, dict] = {}
+    for key, prop in FACT_PROPS.items():
+        path = DIR / f"facts_{prop}.json"
+        if not path.exists():
+            query = (f"SELECT ?fips ?v ?vLabel WHERE {{ ?item wdt:P882 ?fips ; wdt:{prop} ?v . "
+                     "SERVICE wikibase:label { bd:serviceParam wikibase:language \"en\". } }")
+            for attempt in range(4):
+                resp = requests.get(SPARQL, params={"query": query}, timeout=120,
+                                    headers={**UA, "Accept": "application/sparql-results+json"})
+                if resp.ok:
+                    break
+                log.info("  Wikidata %s: HTTP %d, retrying", prop, resp.status_code)
+                time.sleep(10 * (attempt + 1))
+            resp.raise_for_status()
+            rows = [(b["fips"]["value"], b.get("vLabel", b["v"])["value"]) for b in resp.json()["results"]["bindings"]]
+            path.write_text(json.dumps(rows))
+            log.info("Saved %s (%d rows)", path, len(rows))
+        for fips, v in json.loads(path.read_text()):
+            f = facts.setdefault(fips, {})
+            if key == "founded":
+                year = int(v[:4]) if re.match(r"\d{4}-", v) else None
+                if year and (f.get("founded") is None or year < f["founded"]):
+                    f["founded"] = year
+            elif key not in f and not re.fullmatch(r"Q\d+", v):   # unlabeled items come back as Q-ids
+                f[key] = v
+    return facts
 
 
 def download_articles(geoids: list[str], index: dict[str, str]) -> None:
@@ -94,13 +129,20 @@ def download_articles(geoids: list[str], index: dict[str, str]) -> None:
 
 # ---------- picking sentences ----------
 
-KEEP = re.compile(r"^(History|Economy|Geography|Tourism|Attractions|Tourist attractions|Points of interest|Culture|Arts"
-                  r"|Arts and culture|Recreation|Parks and recreation|Landmarks|In popular culture|Natural features"
-                  r"|National protected areas|Protected areas?|Etymology|Name|Industry|Agriculture)\b", re.I)
+# Every bio has the same labeled sections, filled from these article sections (the opening goes
+# to "Known for"). A section with nothing worth showing is left out.
+SECTIONS = [
+    ("known", "Known for", r"Tourism|Attractions|Tourist attractions|Points of interest|Culture|Arts|Arts and culture"
+                           r"|Recreation|Landmarks|In popular culture|Sports|Media"),
+    ("history", "History", r"History|Etymology|Name|Naming"),
+    ("economy", "Economy", r"Economy|Industry|Agriculture|Employment"),
+    ("land", "Land and water", r"Geography|Natural features|National protected areas|Protected areas?|Parks|Parks and recreation|Geology"),
+]
+SECTION_OF = [(key, re.compile(rf"^({pat})\b", re.I)) for key, _, pat in SECTIONS]
 BOILER = re.compile(
     r"as of the \d{4} (census|estimate)|population was|statistical area|total area|according to the (u\.s\. )?census"
     r"|square miles|inhabitants per|adjacent count|is (a|the) (county|parish|borough|independent city|planning region|consolidated)"
-    r"|is one of \d+ counties|^(the )?(county|parish) (is|was) (bordered|located)|\bzip code|area code", re.I)
+    r"|is one of \d+ counties|^(the )?(county|parish) (is|was) (bordered|located)|\bzip code|area code|county seat is", re.I)
 GOOD = re.compile(
     r"known (for|as)|famous|home to|best[- ]known|nicknamed|named (for|after|in honor)|largest|oldest|first|only\b|most visited"
     r"|birthplace|national (park|forest|monument|wildlife|seashore|lakeshore|recreation)|state park|festival|distill|brew|winer"
@@ -110,6 +152,7 @@ DANGLING = re.compile(r"^(It|Its|This|These|Those|They|Their|He|She|His|Her|Howe
 # "Hull would be honored ..." names someone introduced earlier in the article.
 UNINTRODUCED = re.compile(r"^[A-Z][a-z]+ (would|had|later|then)\b")
 FOUNDING = re.compile(r"\b(created|formed|established|organized|erected)\b.*\b1[6-9]\d\d\b|\b1[6-9]\d\d\b.*\b(created|formed|established|organized)\b", re.I)
+NAMED = re.compile(r"named (?:for|after|in hono[u]?r of) (?:the )?([A-Z][\w.'’-]*(?: (?:[A-Z][\w.'’-]*|de|van|von))*)")
 ABBREV = re.compile(r"\b(U\.S|St|Mt|Ft|Jr|Sr|Dr|Inc|Co|No|Gen|Col|Lt|Capt|Rev|Gov|Sen|Rep|vs|ca|Pres|Hon|Bros|[A-Z])\.")
 STOP = {"The", "A", "An", "In", "On", "At", "Of", "And", "U.S.", "County", "Parish", "January", "February", "March", "April",
         "May", "June", "July", "August", "September", "October", "November", "December"}
@@ -117,30 +160,38 @@ STOP = {"The", "A", "An", "In", "On", "At", "Of", "And", "U.S.", "County", "Pari
 
 def clean(s: str) -> str:
     """Drop pronunciations, foreign-name glosses and metric conversions; tidy spaces."""
-    s = re.sub(r"\s*\((?:[^()]*?[ɐ-ʯˈˌ][^()]*|\s*(listen|pronounced)[^()]*)\)", "", s)
+    s = re.sub(r"\s*\((?:[^()]*?[\u0250-\u02af\u02c8\u02cc][^()]*|\s*(listen|pronounced)[^()]*)\)", "", s)
     s = re.sub(r"\s*\((French|Spanish|German|Dutch|Cherokee|Navajo|Lakota|Hawaiian|Ojibwe|[A-Z][a-z]+ language)\b[^()]*\)", "", s)
     s = re.sub(r"\s*\(\s*[\d,.]+\s?(km2|km²|km|m|ha|°C|kg|mm|cm)\)", "", s)
     s = re.sub(r"\(\s*\)", "", s)
     return re.sub(r"\s+", " ", s).strip()
 
 
+def section_key(top: str) -> str | None:
+    """Which labeled section an article section feeds ('' = the opening -> Known for)."""
+    if top == "":
+        return "known"
+    return next((key for key, rx in SECTION_OF if rx.match(top)), None)
+
+
 def sections(extract: str):
-    """Yield (top-level section name, paragraph) pairs; the opening is section ''. """
+    """Yield (labeled section key, article section name, paragraph) for the paragraphs we use."""
     top = ""
     for block in re.split(r"\n(?==+ )", extract):
         m = re.match(r"(=+) ?(.+?) ?=+\n?", block)
         if m:
             if len(m.group(1)) == 2:
                 top = m.group(2)
-            elif not KEEP.match(top) or re.search(r"adjacent|highway|road|communit|demograph", m.group(2), re.I):
+            elif section_key(top) is None or re.search(r"adjacent|highway|road|communit|demograph|climate", m.group(2), re.I):
                 continue
             block = block[m.end():]
-        if top and not KEEP.match(top):
+        key = section_key(top)
+        if key is None:
             continue
         for para in block.split("\n"):
             para = para.strip()
-            if len(para) >= 60 and para.endswith((".", '."', ".)")) and not para.endswith(":"):
-                yield top, para
+            if len(para) >= 60 and para.endswith((".", '."', ".)")):
+                yield key, top, para
 
 
 def split_sentences(para: str) -> list[str]:
@@ -150,7 +201,7 @@ def split_sentences(para: str) -> list[str]:
     return [p.replace("\x00", ".").strip() for p in parts if p.strip()]
 
 
-def score(s: str, section: str, name_words: set[str]) -> float:
+def score(s: str, opening: bool, name_words: set[str]) -> float:
     """How much a sentence says about this particular place."""
     if BOILER.search(s) or s.endswith(":") or len(s) < 25:
         return -99
@@ -159,68 +210,99 @@ def score(s: str, section: str, name_words: set[str]) -> float:
     v = min(len(proper), 5) * 1.5
     v += 3 * min(len(GOOD.findall(s)), 2)
     v += 3 if re.search(r"named (for|after|in honor)", s) else 0   # the name's origin is a real identifier
-    v += 2 if section == "" else 0
+    v += 2 if opening else 0
     v -= 4 if len(s) > 320 else 0
     v -= 2 if len(re.findall(r"\d[\d,.]*", s)) > 3 else 0
     v -= 3 if DANGLING.match(s) else 0
     return v
 
 
-def bio(title: str, extract: str) -> str:
-    """4-6 of the article's most place-specific sentences, in article order."""
+def bio(title: str, extract: str) -> dict[str, list[str]]:
+    """Up to 2 of the article's most place-specific sentences per labeled section, in article order."""
     name_words = set(re.findall(r"[A-Z][a-z]+", title))
-    cands = []
-    for section, para in sections(extract):
+    cands = []   # (index, labeled key, article section, sentence, score)
+    for key, top, para in sections(extract):
         for s in split_sentences(clean(para)):
-            cands.append((len(cands), section, s, score(s, section, name_words)))
-    chosen = pick(cands, floor=3)
-    if len(chosen) < 3:   # thin article: accept plainer sentences rather than show almost nothing
-        chosen = pick(cands, floor=0, cap=4)
-    return " ".join(cands[i][2] for i in sorted(chosen))
+            cands.append((len(cands), key, top, s, score(s, top == "", name_words)))
+    out = pick(cands, floor=3)
+    if sum(map(len, out.values())) < 3:   # thin article: accept plainer sentences rather than show almost nothing
+        out = pick(cands, floor=0)
+    return out
 
 
-def pick(cands: list, floor: float, cap: int = 2) -> set[int]:
-    """Best-scoring sentences within the limits; a sentence starting "It ..." brings the one before it."""
-    chosen, per_section, chars = [], {}, 0
-    for i, section, s, v in sorted(cands, key=lambda c: -c[3]):
-        if v < floor or len(chosen) >= MAX_SENTENCES or chars + len(s) > MAX_CHARS:
-            continue
-        if per_section.get(section, 0) >= (3 if section == "" else cap):
-            continue
-        if UNINTRODUCED.match(s) or FOUNDING.search(s) and any(FOUNDING.search(cands[j][2]) for j in chosen):
-            continue   # one founding sentence is enough
-        chosen.append(i); per_section[section] = per_section.get(section, 0) + 1; chars += len(s)
-    # A sentence starting "It ..." or "However ..." needs the one before it (same section, not
-    # boilerplate); otherwise it is dropped.
-    keep = set(chosen)
-    for i in sorted(chosen):
-        if DANGLING.match(cands[i][2]) and (i - 1) not in keep:
-            prev = cands[i - 1] if i > 0 else None
-            if prev and prev[1] == cands[i][1] and prev[3] > -99 and len(keep) < 7:
-                keep.add(i - 1)
-            else:
-                keep.discard(i)
-    return keep
+def pick(cands: list, floor: float) -> dict[str, list[str]]:
+    """Best sentences per labeled section; a sentence starting "It ..." brings the one before it."""
+    out, founding_used = {}, False
+    for key, _, _ in SECTIONS:
+        mine = sorted((c for c in cands if c[1] == key), key=lambda c: -c[4])
+        chosen, chars = [], 0
+        for i, _, _, s, v in mine:
+            if v < floor or len(chosen) >= PER_SECTION or chars + len(s) > SECTION_CHARS or UNINTRODUCED.match(s):
+                continue
+            if FOUNDING.search(s):
+                if founding_used or (floor > 0 and len(s) < 100):   # a bare founding date is already in the facts row
+                    continue
+                founding_used = True
+            chosen.append(i); chars += len(s)
+        keep = set(chosen)
+        for i in sorted(chosen):
+            if DANGLING.match(cands[i][3]) and (i - 1) not in keep:
+                prev = cands[i - 1] if i > 0 else None
+                if prev and prev[2] == cands[i][2] and prev[4] > -99 and len(keep) <= PER_SECTION:
+                    keep.add(i - 1)
+                else:
+                    keep.discard(i)
+        if keep:
+            out[key] = [cands[i][3] for i in sorted(keep)]
+    return out
+
+
+def namesake_from_text(extract: str) -> str | None:
+    """'named in honor of General William Moore' -> 'General William Moore' (when Wikidata has none)."""
+    m = NAMED.search(extract)
+    return m.group(1).strip(" ,") if m else None
 
 
 # ---------- pipeline stage ----------
 
 def load(engine: Engine, states: list[str]) -> None:
-    """Fetch (cached) and write web/data/bios.json for the given states, merged with what's there."""
+    """Fetch (cached) and write web/data/bios.json for the given states, merged with what's there.
+
+    Each county: {title, sections: {known, history, economy, land}, facts: {pop, pop_change,
+    seat, founded, named, towns}}. Facts come from structured sources so every card has them.
+    """
     with engine.connect() as conn:
-        geoids = [r[0] for r in conn.execute(text("SELECT geoid FROM counties WHERE state_abbr = ANY(:s) ORDER BY geoid"), {"s": states})]
+        rows = conn.execute(text("""SELECT c.geoid, m.pop_2025, m.pop_change_pct FROM counties c
+            LEFT JOIN county_metrics m USING (geoid) WHERE c.state_abbr = ANY(:s) ORDER BY c.geoid"""), {"s": states}).all()
+    geoids = [r[0] for r in rows]
     index = download_index()
     missing = [g for g in geoids if g not in index]
     if missing:
         log.warning("No Wikipedia article found for %d counties: %s", len(missing), missing[:20])
     download_articles(geoids, index)
+    facts = download_facts()
+    towns = places.largest_towns()
     out = json.loads(OUT.read_text()) if OUT.exists() else {}
-    for g in geoids:
+    for g, pop, change in rows:
         f = ARTICLES / f"{g}.json"
-        if f.exists():
-            a = json.loads(f.read_text())
-            out[g] = {"text": bio(a["title"], a["extract"]), "title": a["title"]}
+        a = json.loads(f.read_text()) if f.exists() else {"title": None, "extract": ""}
+        wd = facts.get(g, {})
+        independent_city = a["title"] and not re.search(r"County|Parish|Planning Region|Borough", a["title"])
+        out[g] = {
+            "title": a["title"],
+            "sections": bio(a["title"] or "", a["extract"]),
+            "facts": {
+                "pop": int(pop) if pop is not None else None,
+                "pop_change": round(change, 1) if change is not None else None,
+                "seat": wd.get("seat") or ("Independent city" if independent_city else None),
+                "founded": wd.get("founded"),
+                "named": wd.get("named") or namesake_from_text(a["extract"]),
+                "towns": towns.get(g, []),
+            },
+        }
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":"), sort_keys=True))
-    sizes = [len(split_sentences(v["text"])) for g, v in out.items() if g in set(geoids)]
-    log.info("Wrote %s: %d counties; sentences per bio min %d, median %d; %d under 2",
-             OUT, len(out), min(sizes), sorted(sizes)[len(sizes) // 2], sum(s < 2 for s in sizes))
+    mine = [out[g] for g in geoids]
+    n_sent = sorted(sum(map(len, b["sections"].values())) for b in mine)
+    have = {k: sum(b["facts"][k] not in (None, []) for b in mine) for k in ("pop", "seat", "founded", "named", "towns")}
+    log.info("Wrote %s: %d counties; sentences per bio min %d, median %d; facts present %s",
+             OUT, len(mine), n_sent[0], n_sent[len(n_sent) // 2], have)
