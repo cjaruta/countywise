@@ -10,6 +10,12 @@
 -- column and the Council in the house column. Nebraska's legislature is one
 -- nonpartisan chamber. 'Split' = no party holds a majority (ME House: 75 D of 151;
 -- MN House: tied and run by power-sharing).
+--
+-- Who takes office in January 2027: the *_next columns start equal to today's
+-- control and are changed only where NCSL reports a flip in "2026 State Legislative
+-- Elections: The Results and What They Mean" (Nov 19, 2026; results unofficial until
+-- certified, counts as of Nov 16-19). Re-check against NCSL's composition table after
+-- certification (mid-December) and drop the "unofficial" label in the web app then.
 
 DROP TABLE IF EXISTS state_taxes;
 CREATE TABLE state_taxes (
@@ -45,7 +51,10 @@ CREATE TABLE state_politics (
     state_abbr  char(2) PRIMARY KEY,
     governor    text NOT NULL,   -- R, D
     house       text NOT NULL,   -- R, D, Split, Nonpartisan
-    senate      text             -- NULL for one-chamber legislatures (NE, DC)
+    senate      text,            -- NULL for one-chamber legislatures (NE, DC)
+    gov_next    text,            -- control from January 2027 (Nov 2026 election, unofficial)
+    house_next  text,
+    senate_next text
 );
 INSERT INTO state_politics VALUES
 ('AL','R','R','R'), ('AZ','D','R','R'), ('AR','R','R','R'), ('CA','D','D','D'), ('CO','D','D','D'),
@@ -58,3 +67,12 @@ INSERT INTO state_politics VALUES
 ('OR','D','D','D'), ('PA','D','D','R'), ('RI','D','D','D'), ('SC','R','R','R'), ('SD','R','R','R'),
 ('TN','R','R','R'), ('TX','R','R','R'), ('UT','R','R','R'), ('VT','R','D','D'), ('VA','D','D','D'),
 ('WA','D','D','D'), ('WV','R','R','R'), ('WI','D','R','R'), ('WY','R','R','R');
+
+UPDATE state_politics SET gov_next = governor, house_next = house, senate_next = senate;
+-- Governorships flipped R -> D (NCSL lists AK, GA, IA, NV, OH, TX; Alaska is out of scope).
+-- NCSL reports no D -> R flips: 30 D / 20 R governors nationally after the election.
+UPDATE state_politics SET gov_next = 'D' WHERE state_abbr IN ('GA', 'IA', 'NV', 'OH', 'TX');
+-- Chambers flipped R -> D (12; NCSL: 51 D / 46 R / 1 no majority anticipated, from 39 / 58 / 1).
+UPDATE state_politics SET house_next = 'D' WHERE state_abbr IN ('AZ', 'GA', 'MI', 'MN', 'NH', 'NC', 'TX', 'WI');
+UPDATE state_politics SET senate_next = 'D' WHERE state_abbr IN ('AZ', 'NH', 'PA', 'WI');
+-- Maine House stays 'Split' (NCSL's one chamber with no majority).

@@ -463,6 +463,11 @@ def check_states(conn) -> None:
         (st["OR"]["combined_sales_pct"] == 0, "OR has no sales tax"),
         (60 < st["WY"]["rep_pct"] < 80 and 85 < st["DC"]["dem_pct"] < 95, "WY votes R, DC votes D (2024)"),
         (st["VT"]["pct_pop_rural"] > 50 and st["NJ"]["pct_pop_rural"] == 0, "VT mostly rural, NJ all metro"),
+        # the Jan 2027 entries reproduce NCSL's list of new Democratic trifectas and broken Republican ones
+        ({a for a, s in st.items() if a != "DC" and s["gov_next"] == s["house_next"] == s["senate_next"] == "D"
+          and not s["governor"] == s["house"] == s["senate"] == "D"} == {"AZ", "MI", "MN", "NV", "PA", "WI"}
+         and all(not (st[a]["gov_next"] == st[a]["house_next"] == st[a]["senate_next"] == "R") for a in ("GA", "IA", "NH", "OH", "TX")),
+         "Jan 2027 control matches NCSL's new D trifectas (AZ MI MN NV PA WI) and broken R ones (GA IA NH OH TX)"),
     ]
     for cond, msg in spots:
         ok(cond, f"state spot check: {msg}")

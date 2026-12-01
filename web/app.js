@@ -1344,14 +1344,18 @@ function tabPolitics(st) {
   const d = stateData[st];
   const vote = [["r", d.rep_pct, "Republican"], ["o", d.other_pct, "Other"], ["d", d.dem_pct, "Democratic"]];
   const party = (x) => (x ? PARTY[x] || x : "–");
+  // today's control, and the party taking over in January 2027 where the Nov 2026 election changed it.
+  const ctl = (now, next) => (next && next !== now ? `${party(now)} <span class="muted">→</span> <b>${party(next)}</b> <span class="muted small">Jan 2027</span>` : party(now));
+  const flips = [[d.governor, d.gov_next], [d.house, d.house_next], [d.senate, d.senate_next]].filter(([a, b]) => b && a !== b).length;
   return stSec("2024 presidential vote", `<div class="vote">${vote.map(([c, v]) => `<span class="${c}" style="width:${v}%"></span>`).join("")}</div>
       <div class="vote-key">${vote.map(([c, v, l]) => `<span><i class="${c}"></i>${l} ${v.toFixed(1)}%</span>`).join("")}</div>
       ${stRow("Margin", `${d.rep_pct >= d.dem_pct ? "R" : "D"} +${Math.abs(d.rep_pct - d.dem_pct).toFixed(1)}`, "points between the two parties")}`) +
     stSec("Who runs the state", `
-      ${stRow(st === "DC" ? "Mayor" : "Governor", party(d.governor))}
-      ${stRow(st === "DC" ? "Council" : st === "NE" ? "Legislature" : "State House", party(d.house), st === "NE" ? "one chamber, elected without parties" : "")}
-      ${stRow("State Senate", d.senate ? party(d.senate) : "–", d.senate ? "" : "no separate senate")}`) +
-    `<p class="note pad">Party control as of Oct 2026 (NCSL); winners of the Nov 2026 elections take office in January. Vote: MIT Election Lab. Shown for context, never scored.</p>`;
+      ${stRow(st === "DC" ? "Mayor" : "Governor", ctl(d.governor, d.gov_next))}
+      ${stRow(st === "DC" ? "Council" : st === "NE" ? "Legislature" : "State House", ctl(d.house, d.house_next), st === "NE" ? "one chamber, elected without parties" : "")}
+      ${stRow("State Senate", d.senate ? ctl(d.senate, d.senate_next) : "–", d.senate ? "" : "no separate senate")}
+      <p class="note">${flips ? `${flips} of these change party in January 2027 after the Nov 2026 election` : "No change in party control after the Nov 2026 election"} (unofficial until certified).</p>`) +
+    `<p class="note pad">Today: NCSL, Oct 2026. January 2027: NCSL election results, Nov 19, 2026 (unofficial). Vote: MIT Election Lab. Shown for context, never scored.</p>`;
 }
 
 function tabLand(st) {

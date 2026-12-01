@@ -76,7 +76,7 @@ SELECT w.state_abbr, s.name,
     t.top_income_pct, t.income_note, t.state_sales_pct, t.avg_local_sales_pct,
     t.state_sales_pct + t.avg_local_sales_pct   AS combined_sales_pct,
     v.rep_pct, v.dem_pct, v.other_pct,
-    p.governor, p.house, p.senate
+    p.governor, p.house, p.senate, p.gov_next, p.house_next, p.senate_next
 FROM w
 JOIN states s USING (state_abbr)
 LEFT JOIN state_taxes t USING (state_abbr)
