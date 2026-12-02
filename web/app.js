@@ -579,8 +579,8 @@ function groupSection(theme) {
   sec.innerHTML = `
     <div class="group-head">
       <button class="group-toggle" aria-expanded="${!closed}">${ICON.chev}
-        <span class="group-name">${esc(theme.label)}</span>
-        <span class="group-meta"><span class="group-sum"></span><span class="group-share"></span></span></button>
+        <span class="group-name">${esc(theme.label)}</span></button>
+      <div class="group-meta"><span class="group-sum"></span><span class="group-share"></span></div>
       <div class="seg group-seg" role="group" aria-label="Set every ${esc(theme.label)} item at once">${HS.LEVELS.filter(([id]) => id !== "must")
         .map(([id, t]) => `<button type="button" class="lv-${id}" data-level="${id}" title="Set every item in ${esc(theme.label)} to ${t}">${t}</button>`).join("")}</div>
     </div>
@@ -595,6 +595,7 @@ function groupSection(theme) {
     ui.closed[theme.id] = now;
     saveUi();
   });
+  $(".group-meta", sec).addEventListener("click", () => $(".group-toggle", sec).click());
   $$(".group-seg [data-level]", sec).forEach((b) => b.addEventListener("click", () => {
     for (const c of crits) { HS.setLevel(c, b.dataset.level); rerenderParts(c); }
     schedule();
@@ -707,10 +708,10 @@ function updateCriteria() {
     const on = crits.filter(HS.isPreferred).length;
     const must = crits.reduce((a, c) => a + c.parts.filter(HS.isActive).length, 0);
     const share = crits.reduce((a, c) => a + shares[c.id], 0);
-    $(".group-sum", sec).textContent = `${on} of ${crits.length} on` + (must ? ` · ${must} filter${must > 1 ? "s" : ""}` : "");
+    const levels = new Set(crits.map((c) => HS.levelOf(c)));   // a level lights up only when every item is at it
+    $(".group-sum", sec).textContent = `${on} of ${crits.length} on` + (must ? ` · ${must} filter${must > 1 ? "s" : ""}` : "") + (levels.size > 1 ? " · mixed levels" : "");
     $(".group-share", sec).textContent = share > 0 ? `${fmtPct(share)} of score` : "";
     $(".group-bar i", sec).style.width = `${Math.round(share * 100)}%`;
-    const levels = new Set(crits.map((c) => HS.levelOf(c)));   // a level lights up only when every item is at it
     $$(".group-seg [data-level]", sec).forEach((b) => b.classList.toggle("on", levels.size === 1 && levels.has(b.dataset.level)));
   }
 }

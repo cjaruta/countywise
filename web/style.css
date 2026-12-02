@@ -824,25 +824,33 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 }
 .group-toggle { display: grid; grid-template-columns: 18px 1fr; column-gap: 8px; row-gap: 3px; align-items: center; }
 .group-toggle .chev { width: 16px; height: 16px; color: var(--text-2); }
-.group-name { font-size: 18px; letter-spacing: -.015em; }
+.group-name { font-size: 17.5px; white-space: nowrap; letter-spacing: -.015em; }
 .group-meta { grid-column: 2; display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13.5px; }
 .group-sum { color: var(--text-2); overflow: visible; }
 .group-share { color: var(--text); font-weight: 700; }
 .group-share:empty { display: none; }
-/* The level bar is a fixed right-hand column of the header, so its size and place never depend on the
-   text beside it (the text shortens instead). On narrow screens it is always its own full-width line. */
-.group-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding-right: 10px; }
-.group-toggle { min-width: 0; }
-.group-meta { flex-wrap: nowrap; min-width: 0; }
-.group-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Header grid: name on the left and the level bar on the right (row 1); the "2 of 6 on" line has the
+   full width underneath (row 2), so no combination of counts is ever clipped. */
+.group-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name bar" "meta meta";
+  align-items: center; gap: 6px 10px; padding-right: 10px; }
+.group-toggle { grid-area: name; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.group-seg { grid-area: bar; }
+.group-meta { grid-area: meta; padding-left: 26px; flex-wrap: wrap; cursor: pointer; }
+.group-sum { overflow: visible; }
 .group-share { flex: none; }
+/* Level bar: the lit level is a strong fill, the others are flat and muted. Off is solid grey,
+   Low / Med / High step up in this category's own color. */
 .group-seg { background: var(--surface); border: 1px solid color-mix(in srgb, var(--th) 40%, var(--border)); }
-.group-seg button { height: 28px; width: 33px; min-width: 0; padding: 0; font-size: 13px; }
-.group-seg button:hover { background: color-mix(in srgb, var(--th) 14%, var(--surface)); }
+.group-seg button { height: 30px; width: 35px; min-width: 0; padding: 0; font-size: 13px; color: var(--text-3); box-shadow: none; }
+.group-seg button:hover { background: color-mix(in srgb, var(--th) 14%, var(--surface)); color: var(--text); }
+.group-seg button.on { font-weight: 700; box-shadow: none; }
+.group-seg .lv-off.on { background: var(--text-2); color: var(--surface); }
+.group-seg .lv-low.on { background: color-mix(in srgb, var(--th) 20%, var(--surface)); color: color-mix(in srgb, var(--th) 65%, var(--text)); box-shadow: inset 0 0 0 1.5px var(--th); }
+.group-seg .lv-med.on { background: color-mix(in srgb, var(--th) 58%, var(--surface)); color: var(--text); }
+.group-seg .lv-high.on { background: var(--th); color: #fff; }
 @media (max-width: 820px) {
-  .group-head { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
-  .group-seg { display: grid; grid-template-columns: repeat(4, 1fr); }
-  .group-seg button { width: auto; height: 32px; }
+  .group-seg button { width: 38px; }
+  .group-name { white-space: normal; }
 }
 .group-bar { margin: 10px 4px 0; }
 .group-bar i { background: var(--th); }
