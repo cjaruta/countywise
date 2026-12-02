@@ -1581,6 +1581,28 @@ const fmtDuration = (m) => (m < 60 ? `${Math.round(m)} min` : `${Math.floor(m / 
 
 const BIO_SECTIONS = [["known", "Known for", "star"], ["history", "History", "clock"], ["economy", "Economy", "work"], ["land", "Land and water", "mount"]];
 
+/**
+ * "Look around" links: plain outbound links, no embeds, no API keys. They send the other
+ * site only the county's name or its center point. Street View opens at the county's middle,
+ * which can be a field with no coverage; Google then shows the nearest imagery or none.
+ */
+function lookAroundHtml(geoid, county, b) {
+  const bb = bboxes[geoid];
+  if (!bb) return "";
+  const lat = ((bb[0][1] + bb[1][1]) / 2).toFixed(5), lng = ((bb[0][0] + bb[1][0]) / 2).toFixed(5);
+  const zoom = Math.max(8, Math.min(12, Math.round(Math.log2(360 / Math.max(0.05, bb[1][0] - bb[0][0])) + 0.5)));
+  const name = b?.title || `${county.name}`;
+  const q = encodeURIComponent(name);
+  const links = [
+    ["Google Maps", `https://www.google.com/maps/@${lat},${lng},${zoom}z`, "pin"],
+    ["Street View", `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`, "road"],
+    ["Photos", `https://www.google.com/search?tbm=isch&q=${q}`, "photo"],
+    ["Wikimedia Commons", `https://commons.wikimedia.org/w/index.php?search=${q}&ns6=1&ns14=1`, "photo"],
+  ];
+  return `<div class="ov-look"><span class="lbl">Look around</span>
+    ${links.map(([t, u]) => `<a class="look" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`).join("")}</div>`;
+}
+
 function overviewHtml(geoid, county) {
   ensureBios();
   const b = bios?.[geoid];
@@ -1615,6 +1637,7 @@ function overviewHtml(geoid, county) {
       ${tile("Named for", f.named ? esc(f.named) : null)}
       ${others}
     </div>
+    ${lookAroundHtml(geoid, county, b)}
     ${secs || `<p class="muted small">Wikipedia's article on this county has little beyond the facts above.</p>`}
     <div class="muted small ov-src">Population and towns: Census Bureau 2025 estimates. Nearest city: OpenStreetMap drive times. Seat, founding and namesake: Wikidata.
       ${b.title ? `Text: sentences selected from Wikipedia, <a href="${link}" target="_blank" rel="noopener">${esc(b.title)}</a>${b.seat_title
