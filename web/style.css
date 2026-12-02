@@ -1020,3 +1020,12 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .missd summary span { font-weight: 400; font-size: 14px; color: var(--text-2); margin-left: 8px; }
 .insp-tools .nav-prev .i { transform: rotate(90deg); }
 .insp-tools .nav-next .i { transform: rotate(-90deg); }
+
+/* Results: a flat "what you asked for" panel (the big number lives in the top bar and on Filters). */
+.asked { border: 1px solid var(--border-strong); border-radius: 14px; background: var(--surface); padding: 4px 16px 10px; margin: 0 0 30px; box-shadow: var(--shadow-sm); }
+.asked .rh-row:first-child { margin-top: 12px; }
+.asked .rh-links { border-top-color: var(--border); }
+.asked .chip.must { padding-right: 4px; }
+.asked .chip .cx { width: 22px; height: 22px; margin-left: 2px; }
+.conflict + .asked { margin-top: 0; }
+#res-list-sec .fsec-head { align-items: baseline; }

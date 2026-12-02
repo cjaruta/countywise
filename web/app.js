@@ -1403,12 +1403,10 @@ const visibleRanked = () => (listState ? ranked.filter(([g]) => splitName(names[
 /** Summary card: how many pass, what you asked for (filters removable), what counts most, links to edit. */
 function renderResHero() {
   const el = $("#res-hero");
-  const n = Object.keys(results).length;
   const sum = HS.summarizeSettings(settings);
   const conflict = ranked.length ? null : HS.findConflicts(settings, results);
   const shownF = sum.filters.slice(0, 6), moreF = sum.filters.length - shownF.length;
-  el.innerHTML = `${conflictNotice(conflict)}<div class="hero res-hero${sum.filters.length && !ranked.length ? " empty" : ""}">
-      <div class="hero-num"><span class="big">${fmtInt(ranked.length)}</span><span class="of">of ${fmtInt(n)} counties pass${ranked.length === 1 ? "es" : ""}</span></div>
+  el.innerHTML = `${conflictNotice(conflict)}<div class="asked">
       <div class="rh-row"><span class="rh-label">You asked for</span>
         ${shownF.length ? `<span class="chips">${shownF.map((f) => `<span class="chip must">${esc(f.label)}<button type="button" class="cx" data-key="${esc(f.key)}" aria-label="Remove this filter">${ICON.x}</button></span>`).join("")}${moreF > 0 ? `<span class="muted small">+${moreF} more</span>` : ""}</span>`
           : `<span class="muted">no filters</span>`}</div>
@@ -1444,7 +1442,9 @@ function renderTopList() {
   $("#rank-sub").textContent = ranked.length
     ? "Counties that pass every filter, best score first. Click one to zoom to it."
     : "No counties pass your filters.";
-  $("#res-count").textContent = ranked.length ? (listState ? `${fmtInt(all.length)} in ${listState}` : `showing ${fmtInt(top.length)} of ${fmtInt(all.length)}`) : "";
+  $("#res-count").textContent = ranked.length
+    ? `${fmtInt(listState ? all.length : ranked.length)} ${(listState ? all.length : ranked.length) === 1 ? "county" : "counties"}${listState ? ` in ${listState}` : " pass"}, best first`
+    : "";
   const list = $("#top-list");
   list.innerHTML = top.map(([g, r]) => {
     const rank = ranks[g];
