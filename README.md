@@ -121,5 +121,8 @@ Where two independent sources exist they are blended (rent: ACS + HUD; unemploym
 - County bios are sentences picked by a scoring rule from each Wikipedia article; for counties with short articles they can be one or two plain sentences, and they inherit any errors in the article.
 - Soil scores for 96 counties (where USDA's county acreage table is empty or thin) are estimated from 400 sampled map points, about +/-2.5 points.
 
+## How it was built
+Built by Caden Aruta as a project for learning geospatial data work. AI coding tools helped write and refactor code; the product decisions, data choices and review are mine.
+
 ## License
 Code: MIT (see `LICENSE`). Data belongs to its sources and keeps their terms (table above). The county bios are sentences from Wikipedia, so `web/data/bios.json` is CC BY-SA 4.0 and each bio links to its article. Several sources require attribution, which the site's About panel gives: Zillow (home values), WashU SatPM2.5 (CC BY 4.0), HydroLAKES (CC BY 4.0), County Health Rankings, PRISM, OpenStreetMap (ODbL) and openrouteservice.
