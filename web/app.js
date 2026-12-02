@@ -1593,17 +1593,18 @@ function lookAroundHtml(geoid, county, b) {
   if (!bb) return "";
   const ll = (la, ln) => `${(+la).toFixed(5)},${(+ln).toFixed(5)}`;
   const mid = ll((bb[0][1] + bb[1][1]) / 2, (bb[0][0] + bb[1][0]) / 2);
-  const zoom = Math.max(8, Math.min(12, Math.round(Math.log2(360 / Math.max(0.05, bb[1][0] - bb[0][0])) + 0.5)));
   const q = encodeURIComponent(b?.title || county.name);
+  // Maps shows the county's outline when searched by its full name ("Rutherford County, Tennessee");
+  // short titles like "Manhattan" use the Census name ("New York County, NY") instead.
+  const gq = encodeURIComponent(b?.title?.includes(",") ? b.title : county.name);
   const big = (b?.facts?.towns || [])[0];
   const st = /, ([A-Z]{2})$/.exec(county.name)?.[1] || "";
   const hasPt = big && big[2] !== null && big[2] !== undefined;
   const links = [
-    ["Google Maps", `https://www.google.com/maps/@${mid},${zoom}z`],
+    ["Google Maps", `https://www.google.com/maps/search/?api=1&query=${gq}`],
     [big ? `Street View in ${big[0]}` : "Street View", `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${hasPt ? ll(big[2], big[3]) : mid}`],
     ["County photos", `https://www.google.com/search?tbm=isch&q=${q}`],
     ...(big ? [[`Photos of ${big[0]}`, `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${big[0]}, ${st}`)}`]] : []),
-    ["Wikimedia Commons", `https://commons.wikimedia.org/w/index.php?search=${q}&ns6=1&ns14=1`],
   ];
   return `<div class="ov-look"><span class="lbl">Look around</span>
     ${links.map(([t, u]) => `<a class="look" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`).join("")}</div>`;
