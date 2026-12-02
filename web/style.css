@@ -236,7 +236,6 @@ kbd { font: 500 12px var(--font); color: var(--text-3); border: 1px solid var(--
 .group-name { font-size: 15px; font-weight: 700; letter-spacing: -.01em; color: var(--text); }
 .group-sum { font-size: 13px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .group-share { font-size: 13px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
-.group-set { font-size: 13px; padding: 2px 20px 2px 6px; min-height: 24px; color: var(--text-2); background-color: transparent; border-color: var(--border); }
 .group.closed .group-body { display: none; }
 .group-body { border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 
@@ -830,12 +829,12 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .group-sum { color: var(--text-2); overflow: visible; }
 .group-share { color: var(--text); font-weight: 700; }
 .group-share:empty { display: none; }
-.group-set-btn { flex: none; font-size: 13.5px; font-weight: 600; padding: 7px 13px; border-radius: 8px; background: var(--surface);
-  border: 1px solid color-mix(in srgb, var(--th) 45%, var(--border)); color: var(--text); }
-.group-set-btn:hover, .group-set-btn.open { background: color-mix(in srgb, var(--th) 16%, var(--surface)); }
-.group-setrow { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 8px; padding: 10px 14px;
-  background: var(--surface); border: 1px dashed color-mix(in srgb, var(--th) 55%, var(--border)); border-radius: 10px; font-size: 13.5px; }
-.group-setrow[hidden] { display: none; }
+/* The level bar sits in the header; if a long title leaves no room it drops to its own line. */
+.group-head { flex-wrap: wrap; row-gap: 10px; column-gap: 8px; padding-right: 12px; }
+.group-toggle { flex: 1 1 auto; }
+.group-seg { margin-left: auto; background: var(--surface); border: 1px solid color-mix(in srgb, var(--th) 40%, var(--border)); }
+.group-seg button { height: 28px; min-width: 32px; padding: 0 5px; font-size: 13.5px; }
+.group-seg button:hover { background: color-mix(in srgb, var(--th) 14%, var(--surface)); }
 .group-bar { margin: 10px 4px 0; }
 .group-bar i { background: var(--th); }
 .group:not(.closed) .group-bar { margin-bottom: 12px; }

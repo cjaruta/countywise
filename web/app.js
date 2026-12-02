@@ -566,7 +566,7 @@ function buildCriteriaUI() {
   root.appendChild(ref);
 }
 
-/** One theme: a sticky header (collapse, summary, share of score, "set all") over its criterion rows. */
+/** One theme: a sticky header (collapse, summary, share of score, level bar that sets every item) over its criterion rows. */
 function groupSection(theme) {
   const crits = settings.criteria.filter((c) => c.theme === theme.id);
   const sec = document.createElement("section");
@@ -581,11 +581,9 @@ function groupSection(theme) {
       <button class="group-toggle" aria-expanded="${!closed}">${ICON.chev}
         <span class="group-name">${esc(theme.label)}</span>
         <span class="group-meta"><span class="group-sum"></span><span class="group-share"></span></span></button>
-      <button class="group-set-btn" aria-expanded="false" title="Set every item in ${esc(theme.label)} at once">Set all</button>
+      <div class="seg group-seg" role="group" aria-label="Set every ${esc(theme.label)} item at once">${HS.LEVELS.filter(([id]) => id !== "must")
+        .map(([id, t]) => `<button type="button" class="lv-${id}" data-level="${id}" title="Set every item in ${esc(theme.label)} to ${t}">${t}</button>`).join("")}</div>
     </div>
-    <div class="group-setrow" hidden><span>Set every item in ${esc(theme.label)} to</span>
-      <div class="seg" role="group" aria-label="Set every ${esc(theme.label)} item">${HS.LEVELS.filter(([id]) => id !== "must")
-        .map(([id, t]) => `<button type="button" class="lv-${id}" data-level="${id}">${t}</button>`).join("")}</div></div>
     <div class="group-bar" aria-hidden="true"><i></i></div>
     <div class="group-body"></div>`;
   const body = $(".group-body", sec);
@@ -597,15 +595,8 @@ function groupSection(theme) {
     ui.closed[theme.id] = now;
     saveUi();
   });
-  const setBtn = $(".group-set-btn", sec), setRow = $(".group-setrow", sec);
-  setBtn.addEventListener("click", () => {
-    setRow.hidden = !setRow.hidden;
-    setBtn.setAttribute("aria-expanded", String(!setRow.hidden));
-    setBtn.classList.toggle("open", !setRow.hidden);
-  });
-  $$("[data-level]", setRow).forEach((b) => b.addEventListener("click", () => {
+  $$(".group-seg [data-level]", sec).forEach((b) => b.addEventListener("click", () => {
     for (const c of crits) { HS.setLevel(c, b.dataset.level); rerenderParts(c); }
-    setRow.hidden = true; setBtn.classList.remove("open"); setBtn.setAttribute("aria-expanded", "false");
     schedule();
   }));
   return sec;
@@ -720,7 +711,7 @@ function updateCriteria() {
     $(".group-share", sec).textContent = share > 0 ? `${fmtPct(share)} of score` : "";
     $(".group-bar i", sec).style.width = `${Math.round(share * 100)}%`;
     const levels = new Set(crits.map((c) => HS.levelOf(c)));   // a level lights up only when every item is at it
-    $$(".group-setrow [data-level]", sec).forEach((b) => b.classList.toggle("on", levels.size === 1 && levels.has(b.dataset.level)));
+    $$(".group-seg [data-level]", sec).forEach((b) => b.classList.toggle("on", levels.size === 1 && levels.has(b.dataset.level)));
   }
 }
 
