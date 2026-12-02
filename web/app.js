@@ -380,7 +380,7 @@ function paintTotal() {
 
   const el = $("#legend");
   if (!shown.length) {
-    el.innerHTML = `<div class="title">No counties left</div><div class="sub">Loosen a filter to bring some back.</div>`;
+    el.innerHTML = `<div class="title">No counties left</div><div class="sub">${esc(noneHint())}</div>`;
     return;
   }
   const lo = absolute ? 0 : Math.min(...shown), hi = absolute ? 100 : Math.max(...shown);
@@ -475,7 +475,7 @@ function renderBanner() {
 function renderStats() {
   const el = $("#results-bar");
   const n = ranked.length, all = Object.keys(results).length;
-  if (!n) { el.innerHTML = `<span class="none">No counties match</span><span class="muted">Loosen a filter</span>`; return; }
+  if (!n) { el.innerHTML = `<span class="none">No counties match</span><span class="muted">${esc(noneHint(true))}</span>`; return; }
   const [g, r] = ranked[0];
   el.innerHTML = `<span><span class="big">${fmtInt(n)}</span> of ${fmtInt(all)} counties match</span>
     <span class="sep"></span>
@@ -886,17 +886,67 @@ function renderFunnel() {
       <div class="muted small">Pick a location below, or press <b>+ Add filter</b>.</div></div>`;
     return;
   }
+  const conflict = ranked.length ? null : HS.findConflicts(settings, results);
   const order = [...reqs].sort((a, b) => b.removes - a.removes);
   let left = entries;
   const steps = order.map((q) => { left = left.filter(([, r]) => !failsReq(r, q.key)); return { q, left: left.length }; });
   const bar = (count) => `<span class="fbar"><span style="width:${(100 * count) / n}%"></span></span>`;
   const unknown = entries.filter(([, r]) => r.passes && r.unknown.length).length;
-  el.innerHTML = `<div class="funnel-card">
+  el.innerHTML = `${conflictNotice(conflict)}<div class="funnel-card">
     <div class="funnel-top"><span class="big">${fmtInt(ranked.length)}</span><span>of ${fmtInt(n)} counties left after ${reqs.length > 1 ? `${reqs.length} filters` : "1 filter"}</span></div>
     <div class="frow first"><span class="flabel">All counties</span>${bar(n)}<span class="fnum">${fmtInt(n)}</span></div>
     ${steps.map(({ q, left: c }) => `<div class="frow"><span class="flabel" title="${esc(HS.describeRequire(q.part))}">${esc(HS.describeRequire(q.part))}</span>${bar(c)}<span class="fnum">${fmtInt(c)}</span></div>`).join("")}
     ${unknown && settings.missing === "keep" ? `<div class="muted small" style="margin-top:6px">${fmtInt(unknown)} kept despite missing data.</div>` : ""}
   </div>`;
+  $$(".relax", el).forEach((b) => b.addEventListener("click", () => relaxReq(b.dataset.key)));
+}
+
+/** One-line reason for an empty result: names the clashing filters when there are any (see Filters tab). */
+function noneHint(short) {
+  const c = analysis && HS.findConflicts(settings, results);
+  if (!c || !c.size) return "Loosen a filter to bring some back.";
+  if (short) return "Filters conflict (see Filters)";
+  const g = c.groups[0].map((k) => analysis.reqs.find((x) => x.key === k)).filter(Boolean).map((q) => q.crit.label);
+  return c.size === 1 ? `${g[0]} is impossible on its own.` : `${g.join(" and ")} block each other.`;
+}
+
+/** Name of a requirement for the conflict notice, e.g. "Great Lakes: Must be: Yes". */
+function reqName(key) {
+  const q = analysis.reqs.find((x) => x.key === key);
+  return q ? `<b>${esc(q.crit.label)}</b> <span class="muted">(${esc(HS.describeRequire(q.part))})</span>` : esc(key);
+}
+
+/** Red notice when the must-haves contradict each other (HS.findConflicts); empty string otherwise. */
+function conflictNotice(c) {
+  if (!c) return "";
+  const relax = (key) => {
+    const q = analysis.reqs.find((x) => x.key === key);
+    return `<button type="button" class="relax" data-key="${esc(key)}">Relax ${q ? esc(q.crit.label) : ""}</button>`;
+  };
+  let body;
+  if (c.size === 1) {
+    body = `<p>No county meets this filter on its own:</p><ul>${c.groups.map(([k]) => `<li>${reqName(k)} ${relax(k)}</li>`).join("")}</ul>`;
+  } else if (c.size > 1) {
+    const shown = c.groups.slice(0, 3), more = c.groups.length - shown.length;
+    body = `<p>These filters block each other. No county passes all of them together:</p>
+      <ul>${shown.map((g) => `<li>${g.map(reqName).join(" <i>and</i> ")}<span class="relax-row">${g.map((k) => relax(k)).join("")}</span></li>`).join("")}</ul>
+      ${more > 0 ? `<p class="muted small">and ${more} more combination${more > 1 ? "s" : ""}.</p>` : ""}`;
+  } else {
+    const b = c.best && analysis.reqs.find((x) => x.key === c.best.key);
+    body = `<p>No single pair of filters is the cause: they only fail together.</p>
+      ${b ? `<p>Relaxing ${reqName(b.key)} would bring back ${fmtInt(c.best.count)} counties. ${relax(b.key)}</p>` : ""}`;
+  }
+  return `<div class="conflict" role="alert"><div class="conflict-title">Your filters leave no counties</div>${body}
+    <p class="muted small">Relax turns that must-have off. Its importance on the Priorities tab is unchanged.</p></div>`;
+}
+
+/** Turn one filter back into a preference (the must-have limit is switched off, its value is kept). */
+function relaxReq(key) {
+  const q = analysis.reqs.find((x) => x.key === key);
+  if (!q) return;
+  q.part.require = { ...q.part.require, on: false, auto: false };
+  rerenderParts(q.crit);
+  schedule();
 }
 
 /** "Where": a region menu plus a state grid. Region = Location must-have (filter only). */
@@ -1174,7 +1224,7 @@ function renderTopList() {
   const top = ranked.slice(0, TOP_N_LIST);
   $("#rank-sub").textContent = ranked.length
     ? `Top ${Math.min(TOP_N_LIST, ranked.length)} of ${fmtInt(ranked.length)} counties that pass every filter. Green = a strength for you, red = a weak spot. Click one to zoom.`
-    : "No counties pass your filters.";
+    : `No counties pass your filters. ${noneHint()}`;
   const list = $("#top-list");
   list.innerHTML = top.map(([g, r], i) => {
     const [county, st] = splitName(names[g]);

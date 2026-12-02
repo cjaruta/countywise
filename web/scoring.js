@@ -618,6 +618,53 @@ HS.analyze = (settings, results) => {
   return { counties: n, passing, reqs, nearMisses };
 };
 
+/**
+ * When no county passes, find the smallest groups of requirements that cannot all be true at once.
+ * Why: "0 counties left" does not say whether one filter is impossible, two filters contradict each
+ * other (Great Lake AND ocean coast), or many only fail together. Each county gets a bitmask of the
+ * requirements it fails; a group S blocks everything when every county fails at least one of S
+ * (mask & S !== 0). Tries size 1, then 2, then 3, and stops at the first size that finds any.
+ * Returns null if some county passes, else { size, groups: [[key, ...]], best: { key, count } };
+ * size 0 means "no small group found": the combination as a whole is the problem, and best is the
+ * requirement whose removal brings back the most counties. Uses the same missing-data rule as the map.
+ */
+HS.findConflicts = (settings, results) => {
+  const reqs = HS.requirements(settings).slice(0, 30);   // bitmasks hold 30 requirements
+  if (!reqs.length) return null;
+  const bit = Object.fromEntries(reqs.map((r, i) => [r.key, 1 << i]));
+  const masks = new Set();
+  for (const r of Object.values(results)) {
+    let m = 0;
+    for (const k of r.fails) m |= bit[k] || 0;
+    if (settings.missing === "drop") for (const k of r.unknown) m |= bit[k] || 0;
+    if (m === 0) return null;   // this county passes everything
+    masks.add(m);
+  }
+  const list = [...masks];
+  const blocks = (S) => list.every((m) => (m & S) !== 0);
+  const n = reqs.length, found = [];
+  const keyOf = (i) => reqs[i].key;
+  for (let size = 1; size <= 3 && !found.length; size++) {
+    const pick = (start, chosen, S) => {
+      if (chosen.length === size) { if (blocks(S)) found.push(chosen.map(keyOf)); return; }
+      for (let i = start; i < n; i++) pick(i + 1, [...chosen, i], S | (1 << i));
+    };
+    pick(0, [], 0);
+    if (found.length) return { size, groups: found, best: null };
+  }
+  // No small conflict: report which single removal would bring back the most counties.
+  let best = null;
+  const total = Object.keys(results).length;
+  for (let i = 0; i < n; i++) {
+    const count = Object.values(results).filter((r) => {
+      const fl = r.fails.filter((k) => k !== reqs[i].key);
+      return fl.length === 0 && !(settings.missing === "drop" && r.unknown.some((k) => k !== reqs[i].key));
+    }).length;
+    if (!best || count > best.count) best = { key: reqs[i].key, count };
+  }
+  return { size: 0, groups: [reqs.map((r) => r.key)], best: best && best.count > 0 ? best : null, total };
+};
+
 /** Merge saved settings onto current defaults by id, so new criteria and fields still appear. */
 HS.mergeSettings = (saved) => {
   const base = HS.defaultSettings();

@@ -870,3 +870,13 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .ov-sec { margin: 0 0 30px; padding-left: 16px; }
 .ov-sec h4 { margin-bottom: 8px; }
 .ov-src { margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--border); }
+
+/* Conflict notice: shown when the must-haves leave no county (HS.findConflicts). */
+.conflict { border: 1px solid var(--must-border); border-left: 6px solid var(--must); background: var(--must-soft); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+.conflict-title { font-weight: 700; font-size: 15.5px; margin-bottom: 6px; }
+.conflict p { margin: 6px 0; font-size: 14px; }
+.conflict ul { margin: 6px 0; padding-left: 18px; }
+.conflict li { margin: 6px 0; font-size: 14px; }
+.conflict .relax { margin: 4px 6px 0 0; border: 1px solid var(--must); background: var(--surface); color: var(--text); border-radius: 6px; height: 26px; padding: 0 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.conflict .relax:hover { background: var(--must); color: #fff; }
+.conflict .relax-row { display: block; margin-top: 4px; }

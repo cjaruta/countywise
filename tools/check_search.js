@@ -136,6 +136,29 @@ for (const [text, why] of misses) console.log(`[miss] "${text}": ${why.join("; "
 const bankOk = rate >= BANK_MIN;
 console.log(`${bankOk ? "[ok]" : "[FAIL]"} search bank: ${BANK.length - misses.length} of ${BANK.length} understood (${(rate * 100).toFixed(1)}%, need ${BANK_MIN * 100}%)`);
 if (!bankOk) failed++;
+
+// Conflict detection (HS.findConflicts): small made-up counties, so no data files are needed.
+{
+  const mk = (raw) => ({ raw });
+  const counties = [mk({ on_ocean: true, on_great_lake: false, has_lake: false }), mk({ on_ocean: false, on_great_lake: true, has_lake: true }),
+    mk({ on_ocean: false, on_great_lake: false, has_lake: true })];
+  const run2 = (ids) => {
+    const st = HS.defaultSettings();
+    for (const id of ids) st.criteria.find((c) => c.id === id).parts[0].require = { on: true, auto: false, min: null, max: null };
+    const res = Object.fromEntries(counties.map((c, i) => [i, HS.scoreCounty(st, c)]));
+    return HS.findConflicts(st, res);
+  };
+  const keys = (c) => c && c.groups.map((g) => g.join("+")).join("|");
+  const cases = [
+    ["conflict: Great Lake + ocean coast is found as a pair", keys(run2(["great_lake", "coast"])) === "coast:0+great_lake:0" || keys(run2(["great_lake", "coast"])) === "great_lake:0+coast:0"],
+    ["conflict: compatible filters (lake + Great Lake) give none", run2(["lake", "great_lake"]) === null],
+    ["conflict: one filter alone is not a conflict when a county passes", run2(["coast"]) === null],
+  ];
+  for (const [label, pass] of cases) {
+    console.log(`${pass ? "[ok]" : "[FAIL]"} ${label}`);
+    if (!pass) failed++;
+  }
+}
 if (failed) {
   console.log(`${failed} search check(s) failed.`);
   process.exit(1);
