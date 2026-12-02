@@ -1170,17 +1170,17 @@ function renderMissSection() {
 function renderTopList() {
   const top = ranked.slice(0, TOP_N_LIST);
   $("#rank-sub").textContent = ranked.length
-    ? `Top ${Math.min(TOP_N_LIST, ranked.length)} of ${fmtInt(ranked.length)} counties that pass your filters. Click one to zoom.`
+    ? `Top ${Math.min(TOP_N_LIST, ranked.length)} of ${fmtInt(ranked.length)} counties that pass every filter. Green = a strength for you, red = a weak spot. Click one to zoom.`
     : "No counties pass your filters.";
   const list = $("#top-list");
   list.innerHTML = top.map(([g, r], i) => {
     const [county, st] = splitName(names[g]);
     const ex = HS.explain(settings, r);
-    const ups = ex.filter((e) => e.sub >= HS.STRONG).slice(0, 2).map((e) => `<span class="up">▲ ${esc(e.crit.label)}</span>`);
-    const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="down">▼ ${esc(e.crit.weakLabel || e.crit.label)}</span>`);
+    const ups = ex.filter((e) => e.sub >= HS.STRONG).slice(0, 2).map((e) => `<span class="chip up">${esc(e.crit.label)}</span>`);
+    const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="chip down">${esc(e.crit.weakLabel || e.crit.label)}</span>`);
     return `<li data-geoid="${g}" class="${g === selectedId ? "sel" : ""}"><span class="rk">${i + 1}</span>
       <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(r.total)}
-      <span class="why">${[...ups, ...downs].join(" &nbsp; ") || "Balanced across your preferences"}</span></li>`;
+      <span class="why">${[...ups, ...downs].join("") || `<span class="muted">Balanced across your preferences</span>`}</span></li>`;
   }).join("");
   $$("li", list).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
 }
@@ -1539,6 +1539,16 @@ function ring(score) {
     <text x="32" y="38" text-anchor="middle">${score === null ? "–" : Math.round(score)}</text></svg>`;
 }
 
+/** Card header: what this county is best and worst at for YOU (same rule as the Results rows). */
+function highlightsHtml(r) {
+  if (r.total === null) return "";
+  const ex = HS.explain(settings, r);
+  const ups = ex.filter((e) => e.sub >= HS.STRONG).slice(0, 3).map((e) => `<span class="chip up">${esc(e.crit.label)}</span>`);
+  const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 2).map((e) => `<span class="chip down">${esc(e.crit.weakLabel || e.crit.label)}</span>`);
+  if (!ups.length && !downs.length) return "";
+  return `<div class="insp-hl">${ups.join("")}${downs.join("")}</div>`;
+}
+
 /** Card banner: what this county misses, on every tab, so a high score never hides a failed filter. */
 function missBannerHtml(geoid) {
   if (results[geoid].passes) return "";
@@ -1572,6 +1582,7 @@ function renderDetails(geoid) {
         <button class="btn sm sat-btn">Satellite view</button>
         ${stateData?.[st] ? `<button class="btn sm state-btn">${esc(stateData[st].name)} overview</button>` : ""}</div>
       <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
+      ${highlightsHtml(r)}
       ${missBannerHtml(geoid)}
       <div class="seg card-tabs" role="tablist">
         <button role="tab" data-tab="overview" class="${tab === "overview" ? "on" : ""}">Overview</button>
