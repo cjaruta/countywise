@@ -772,6 +772,27 @@ HS.setLevel = (crit, level) => {
   HS.setWeight(crit, HS.LEVELS.find((l) => l[0] === level)[2]);
 };
 
+/**
+ * Fully remove one filter (key = "criterion:slot", as in HS.reqKey): switch the limit off, drop the
+ * "from Require" mark, and step an importance of 10 back to 9 (a 10 always means a filter). The
+ * criterion's importance is otherwise left alone. The Location filter is cleared through setLocation.
+ * One function for the X button, Relax, and Clear all, so they can never disagree.
+ */
+HS.clearFilter = (settings, key) => {
+  const [id, slot] = key.split(":");
+  const crit = settings.criteria.find((c) => c.id === id);
+  if (!crit) return;
+  if (crit.filterOnly) { HS.setLocation(settings, null, []); return; }
+  const part = crit.parts[Number(slot)];
+  if (part) part.require = { ...part.require, on: false, auto: false };
+  if (crit.weight >= HS.MUST_AT) crit.weight = HS.MUST_AT - 1;
+};
+
+/** Remove every filter, Location and distance included. */
+HS.clearAllFilters = (settings) => {
+  for (const r of HS.requirements(settings)) HS.clearFilter(settings, r.key);
+};
+
 /** One plain-English line about what a criterion measures and which way is better. */
 HS.plainLine = (crit) => {
   const dir = (p) => (p.mode === "higher" ? "more is better" : p.mode === "lower" ? "less is better"

@@ -880,3 +880,30 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .conflict .relax { margin: 4px 6px 0 0; border: 1px solid var(--must); background: var(--surface); color: var(--text); border-radius: 6px; height: 26px; padding: 0 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
 .conflict .relax:hover { background: var(--must); color: #fff; }
 .conflict .relax-row { display: block; margin-top: 4px; }
+
+/* Filters tab: easier to see and hit. Same look, a step more contrast and size. */
+.clear-all { width: 100%; justify-content: center; height: 42px; margin-bottom: 14px; font-size: 14.5px; font-weight: 600;
+  border: 1.5px solid var(--danger); color: var(--danger); background: var(--danger-soft); gap: 8px; }
+.clear-all:hover { background: var(--danger); color: #fff; }
+.clear-all .i { width: 16px; height: 16px; }
+.clear-all span { font-weight: 500; opacity: .85; }
+.cleared { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; padding: 10px 14px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface-2); font-size: 14px; }
+.must-row .x, .where-head .x { width: 34px; height: 34px; border: 1.5px solid var(--border-strong); color: var(--text); background: var(--surface); flex: none; }
+.must-row .x .i, .where-head .x .i { width: 18px; height: 18px; }
+.must-row .x:hover, .where-head .x:hover { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+.must-row { border-color: var(--border-strong); border-left-width: 5px; padding: 12px 12px 11px 14px; }
+.must-row .mtop b { font-size: 15.5px; }
+.must-row .auto { font-size: 13px; color: var(--text-2); }
+.must-row .medit { font-size: 14px; color: var(--text); }
+.must-row .mcount { font-size: 13.5px; color: var(--text-2); }
+.must-row .mcount.strong { font-weight: 600; }
+.where-head b { font-size: 15.5px; }
+.where-head .muted { font-size: 13.5px; color: var(--text-2); }
+.state-grid { gap: 4px; }
+.state-grid label { height: 30px; font-size: 13.5px; border-color: var(--border-strong); color: var(--text); }
+.state-grid label:hover { background: var(--accent-soft); }
+.add-filter-btn { height: 44px; border: 1.5px solid var(--accent); color: var(--accent); font-weight: 600; font-size: 14.5px; background: var(--accent-soft); }
+.add-filter-btn:hover, .add-filter-btn.on { background: var(--accent); color: var(--on-accent); }
+.add-filter-btn .i { width: 18px; height: 18px; }
+.add-opt .ao-crit { color: var(--text-2); }

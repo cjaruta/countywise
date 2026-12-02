@@ -159,6 +159,34 @@ if (!bankOk) failed++;
     if (!pass) failed++;
   }
 }
+
+// Clearing filters (HS.clearFilter / HS.clearAllFilters): every filter can be switched on and then fully removed.
+{
+  const turnOn = (st, c, i) => { const p = c.parts[i]; p.require = { ...p.require, on: true, auto: false, min: p.require.min ?? 1, max: p.require.max ?? null }; };
+  const base = HS.defaultSettings();
+  const leftover = [];
+  for (const c of base.criteria) {
+    if (c.filterOnly) continue;
+    c.parts.forEach((_, i) => {
+      const st = HS.defaultSettings(), cc = st.criteria.find((x) => x.id === c.id);
+      turnOn(st, cc, i);
+      cc.weight = HS.MUST_AT;
+      HS.clearFilter(st, `${c.id}:${i}`);
+      if (HS.requirements(st).length || cc.weight >= HS.MUST_AT) leftover.push(`${c.id}:${i}`);
+    });
+  }
+  const st2 = HS.applyQuery(HS.parseQuery("within an hour of a major city, homes under 300k, at least 180 frost-free days, East Coast, no state income tax").actions).settings;
+  const before = HS.requirements(st2).length;
+  HS.clearAllFilters(st2);
+  const cases = [
+    ["clear: removing any single filter leaves nothing active and no importance of 10", leftover.length === 0],
+    ["clear: Clear all removes every filter from a search (Location and distance included)", before >= 4 && HS.requirements(st2).length === 0],
+  ];
+  for (const [label, pass] of cases) {
+    console.log(`${pass ? "[ok]" : "[FAIL]"} ${label}${pass ? "" : " " + leftover.join(",")}`);
+    if (!pass) failed++;
+  }
+}
 if (failed) {
   console.log(`${failed} search check(s) failed.`);
   process.exit(1);

@@ -877,6 +877,7 @@ const failsReq = (r, key) => r.fails.includes(key) || (settings.missing === "dro
 
 /** Top card: how many counties are left, and a funnel applying must-haves biggest-first. */
 function renderFunnel() {
+  renderClearBar();
   const el = $("#funnel");
   const reqs = analysis.reqs;
   const entries = Object.entries(results);
@@ -944,8 +945,37 @@ function conflictNotice(c) {
 function relaxReq(key) {
   const q = analysis.reqs.find((x) => x.key === key);
   if (!q) return;
-  q.part.require = { ...q.part.require, on: false, auto: false };
+  HS.clearFilter(settings, key);
   rerenderParts(q.crit);
+  schedule();
+}
+
+/** "Clear all filters" at the top of the Filters tab; after a clear it offers Undo until the next change. */
+let clearUndo = null;   // settings as they were before the last Clear all
+function renderClearBar() {
+  const el = $("#clear-bar");
+  const n = HS.requirements(settings).length;
+  if (n) clearUndo = null;   // any new filter ends the undo offer
+  if (n) {
+    el.innerHTML = `<button type="button" class="btn clear-all" id="clear-all">${ICON.x} Clear all filters <span>(${n})</span></button>`;
+    $("#clear-all", el).addEventListener("click", () => {
+      clearUndo = JSON.parse(JSON.stringify(settings));
+      HS.clearAllFilters(settings);
+      afterFilterReset();
+    });
+  } else if (clearUndo) {
+    el.innerHTML = `<div class="cleared"><span>All filters cleared.</span><button type="button" class="btn sm" id="clear-undo">Undo</button></div>`;
+    $("#clear-undo", el).addEventListener("click", () => {
+      settings = clearUndo; clearUndo = null;
+      afterFilterReset();
+    });
+  } else el.innerHTML = "";
+}
+/** Rebuild every control that shows filters after settings were replaced wholesale. */
+function afterFilterReset() {
+  mustSignature = "";
+  syncModeControls();
+  buildCriteriaUI();
   schedule();
 }
 
@@ -954,13 +984,15 @@ function buildWhere() {
   const crit = settings.criteria.find((c) => c.filterOnly);
   const el = $("#where");
   el.innerHTML = `<div class="where">
-    <div class="where-head"><b>Only counties in</b><span class="muted where-sum"></span></div>
+    <div class="where-head"><b>Only counties in</b><span class="muted where-sum"></span>
+      <button class="icon-btn sm x where-x" title="Remove this filter" aria-label="Remove the location filter" hidden>${ICON.x}</button></div>
     <select class="loc-region" aria-label="Region"><option value="">Anywhere in the lower 48</option>
       ${Object.entries(HS.REGIONS).map(([id, r]) => `<option value="${id}">${esc(r.label)}</option>`).join("")}
       <option value="custom">States I pick</option></select>
     <details><summary>Pick states</summary>
       <div class="state-grid">${HS.STATES.map((s) => `<label data-st="${s}"><input type="checkbox" value="${s}">${s}</label>`).join("")}</div>
     </details></div>`;
+  $(".where-x", el).addEventListener("click", () => { HS.clearFilter(settings, "location:0"); schedule(); });
   $(".loc-region", el).addEventListener("change", (e) => {
     const v = e.target.value;
     const loc = settings.criteria.find((c) => c.filterOnly);
@@ -982,6 +1014,7 @@ function updateWhere() {
   const el = $("#where .where");
   if (!crit || !el) return;
   const part = crit.parts[0], r = part.require, on = HS.isActive(part);
+  $(".where-x", el).hidden = !on;
   const sel = $(".loc-region", el);
   if (document.activeElement !== sel) sel.value = !on ? "" : r.region || "custom";
   $$(".state-grid label", el).forEach((lab) => {
@@ -1052,11 +1085,7 @@ function renderMustHaves() {
     $$(".must-row", el).forEach((row) => {
       const q = reqs.find((x) => x.key === row.dataset.key);
       const rerender = () => { rerenderParts(q.crit); schedule(); };
-      $(".x", row).addEventListener("click", () => {
-        q.part.require = { ...q.part.require, on: false, auto: false };
-        if (q.crit.weight >= HS.MUST_AT) q.crit.weight = HS.MUST_AT - 1;   // a 10 always means a filter, so step back to 9
-        rerender();
-      });
+      $(".x", row).addEventListener("click", () => { HS.clearFilter(settings, q.key); rerender(); });
       for (const [cls, key] of [[".mmin", "min"], [".mmax", "max"]]) {
         const box = $(cls, row);
         if (box) bindLimit(box, (v) => { q.part.require[key] = v; q.part.require.auto = false; rerender(); }, () => q.part.require[key]);
@@ -1984,7 +2013,7 @@ function renderUnderstood() {
     .replace(/^Filter: Must be: /, "Filter: ").replace(/: nice to have (\d+)/, (m, n) => ` · preference ${n}/10`);
   el.innerHTML = `<div class="understood">
     <div class="u-head">${ICON.spark}<span>${chips.length ? "Here's what I understood" : "I couldn't match anything"}</span>
-      <button class="btn ghost sm" id="u-clear">Clear</button></div>
+      <button class="btn ghost sm" id="u-clear" title="Hide this box. Filters and priorities stay as they are.">Hide</button></div>
     ${chips.length ? `<div class="chips">${chips.map((c, i) => `<span class="chip ${/must-have/.test(c.text) ? "must" : ""}" title="From &quot;${esc(c.phrase)}&quot;">
         ${esc(chipText(c.text))}
         <button type="button" class="cx" data-i="${i}" aria-label="Undo this">${ICON.x}</button></span>`).join("")}</div>`
