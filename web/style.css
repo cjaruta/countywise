@@ -244,7 +244,7 @@ kbd { font: 500 12px var(--font); color: var(--text-3); border: 1px solid var(--
 .crit::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: transparent; }
 .crit.is-must::before { background: var(--must); }
 .crit.is-on::before { background: var(--accent); }
-.crit-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "main seg" "desc desc"; align-items: center;
+.crit-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "main seg" "desc map"; align-items: center;
   column-gap: 10px; row-gap: 4px; padding: 13px 12px 13px 15px; cursor: pointer; }
 .crit-row .seg { grid-area: seg; }
 .crit-main { grid-area: main; min-width: 0; border: none; background: none; text-align: left; padding: 0; }
@@ -965,7 +965,7 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .presets .fsec-head { margin-bottom: 12px; }
 .presets { margin-bottom: 34px; }
 #panel-criteria .tray-search { margin-bottom: 14px; }
-.crit-row { grid-template-columns: 1fr; grid-template-areas: "main" "desc" "seg"; row-gap: 3px; padding: 14px 14px 14px 16px; }
+.crit-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main map" "desc map" "seg seg"; row-gap: 3px; padding: 14px 14px 14px 16px; }
 .crit-row .seg { width: 100%; display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; margin-top: 8px; }
 .crit-row .seg button { height: 34px; min-width: 0; padding: 0 2px; font-size: 13.5px; color: var(--text-3); display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
 .crit-row .seg button .i { width: 13px; height: 13px; }
@@ -1048,3 +1048,10 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .crit-desc { padding-left: 22px; }
 .crit-details { padding-left: 35px; }
 .group .group-head .group-bar, .group:not(.closed) .group-head .group-bar { margin: 2px 0 0; }
+
+/* Quick "show on map" button at the right end of the description line. */
+.map-quick { grid-area: map; align-self: start; justify-self: end; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; height: 30px; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text-2); }
+.map-quick .i { width: 17px; height: 17px; }
+.map-quick:hover { border-color: var(--th, var(--accent)); color: var(--th, var(--accent)); background: color-mix(in srgb, var(--th, var(--accent)) 10%, var(--surface)); }
+.map-quick.on { background: var(--th, var(--accent)); border-color: var(--th, var(--accent)); color: #fff; }

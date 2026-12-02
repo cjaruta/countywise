@@ -641,6 +641,7 @@ function criterionRow(crit) {
       </button>
       ${levelButtons(crit.label)}
       <span class="crit-desc"></span>
+      <button type="button" class="map-btn map-quick" title="Show on map" aria-label="Show ${esc(crit.label)} on the map">${ICON.map}</button>
     </div>
     <div class="crit-details">
       <p class="plain muted"></p>
@@ -656,7 +657,7 @@ function criterionRow(crit) {
       <div class="parts"></div>
     </div>`;
   // The whole row (not the level buttons) opens the details.
-  $(".crit-row", row).addEventListener("click", (e) => { if (!e.target.closest(".seg, .crit-main")) $(".crit-main", row).click(); });
+  $(".crit-row", row).addEventListener("click", (e) => { if (!e.target.closest(".seg, .crit-main, .map-quick")) $(".crit-main", row).click(); });
   $(".crit-main", row).addEventListener("click", () => {
     const open = !row.classList.contains("open");
     row.classList.toggle("open", open);
@@ -675,9 +676,9 @@ function criterionRow(crit) {
     rerenderParts(crit);
     schedule();
   });
-  $(".map-btn", row).addEventListener("click", () => {
+  $$(".map-btn", row).forEach((b) => b.addEventListener("click", () => {
     setView(view && !view.info && view.crit === crit.id ? null : { crit: crit.id, part: crit.parts[0].metric });
-  });
+  }));
   const parts = $(".parts", row);
   crit.parts.forEach((part, i) => parts.appendChild(partControls(crit, part, i)));
   $$(".dirsel", row).forEach((sel) => {
@@ -717,7 +718,7 @@ function updateCriteria() {
     $(".share", row).textContent = pref && shares[crit.id] > 0 ? fmtPct(shares[crit.id]) : "";
     $(".crit-desc", row).textContent = HS.shortLine(crit);
     $(".plain", row).textContent = HS.plainLine(crit);
-    $(".map-btn", row).classList.toggle("on", !!view && !view.info && view.crit === crit.id);
+    $$(".map-btn", row).forEach((b) => b.classList.toggle("on", !!view && !view.info && view.crit === crit.id));
     $$(".dirsel", row).forEach((sel) => {
       const part = crit.parts[Number(sel.dataset.slot)];
       if (document.activeElement !== sel) sel.value = part.mode === "bool" ? String(part.good) : part.mode;
