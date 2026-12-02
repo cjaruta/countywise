@@ -829,12 +829,21 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .group-sum { color: var(--text-2); overflow: visible; }
 .group-share { color: var(--text); font-weight: 700; }
 .group-share:empty { display: none; }
-/* The level bar sits in the header; if a long title leaves no room it drops to its own line. */
-.group-head { flex-wrap: wrap; row-gap: 10px; column-gap: 8px; padding-right: 12px; }
-.group-toggle { flex: 1 1 auto; }
-.group-seg { margin-left: auto; background: var(--surface); border: 1px solid color-mix(in srgb, var(--th) 40%, var(--border)); }
-.group-seg button { height: 28px; min-width: 32px; padding: 0 5px; font-size: 13.5px; }
+/* The level bar is a fixed right-hand column of the header, so its size and place never depend on the
+   text beside it (the text shortens instead). On narrow screens it is always its own full-width line. */
+.group-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 10px; padding-right: 10px; }
+.group-toggle { min-width: 0; }
+.group-meta { flex-wrap: nowrap; min-width: 0; }
+.group-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.group-share { flex: none; }
+.group-seg { background: var(--surface); border: 1px solid color-mix(in srgb, var(--th) 40%, var(--border)); }
+.group-seg button { height: 28px; width: 33px; min-width: 0; padding: 0; font-size: 13px; }
 .group-seg button:hover { background: color-mix(in srgb, var(--th) 14%, var(--surface)); }
+@media (max-width: 820px) {
+  .group-head { grid-template-columns: minmax(0, 1fr); row-gap: 10px; }
+  .group-seg { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .group-seg button { width: auto; height: 32px; }
+}
 .group-bar { margin: 10px 4px 0; }
 .group-bar i { background: var(--th); }
 .group:not(.closed) .group-bar { margin-bottom: 12px; }
