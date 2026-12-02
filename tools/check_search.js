@@ -227,6 +227,21 @@ if (!bankOk) failed++;
     if (!pass) failed++;
   }
 }
+
+// Results summary (HS.summarizeSettings): the line that says what the user asked for.
+{
+  const st = HS.applyQuery(HS.parseQuery("must be on a lake, homes under 300k, East Coast").actions).settings;
+  const sum = HS.summarizeSettings(st);
+  const none = HS.summarizeSettings(HS.defaultSettings());
+  const cases = [
+    ["summary: filters from a search are listed with plain labels", sum.filters.length >= 3 && sum.filters.every((f) => f.key && f.label && !/^Must be/.test(f.label))],
+    ["summary: no filters on the defaults, three priorities by share", none.filters.length === 0 && none.priorities.length === 3 && none.priorities[0].share >= none.priorities[2].share],
+  ];
+  for (const [label, pass] of cases) {
+    console.log(`${pass ? "[ok]" : "[FAIL]"} ${label}`);
+    if (!pass) failed++;
+  }
+}
 if (failed) {
   console.log(`${failed} search check(s) failed.`);
   process.exit(1);

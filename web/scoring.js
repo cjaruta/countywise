@@ -665,6 +665,20 @@ HS.findConflicts = (settings, results) => {
   return { size: 0, groups: [reqs.map((r) => r.key)], best: best && best.count > 0 ? best : null, total };
 };
 
+/**
+ * What the user asked for, in short: their filters as { key, label } and their three biggest categories
+ * by share of the score. The Results tab shows this so the list explains itself.
+ */
+HS.summarizeSettings = (settings) => {
+  const shares = HS.shares(settings);
+  const filters = HS.requirements(settings).map((r) => ({ key: r.key, label: HS.describeRequire(r.part).replace(/^Must be: /, "") }));
+  const byTheme = {};
+  for (const c of settings.criteria) if (!c.filterOnly) byTheme[c.theme] = (byTheme[c.theme] || 0) + (shares[c.id] || 0);
+  const priorities = Object.entries(byTheme).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]).slice(0, 3)
+    .map(([id, share]) => ({ id, label: HS.THEMES.find((t) => t.id === id).label, share }));
+  return { filters, priorities };
+};
+
 /** Merge saved settings onto current defaults by id, so new criteria and fields still appear. */
 HS.mergeSettings = (saved) => {
   const base = HS.defaultSettings();

@@ -151,9 +151,16 @@
       <section id="panel-rank" class="panel-body" hidden>
         <div class="panel-head">
           <h2>Best matches</h2>
-          <p id="rank-sub">Best matches among counties that pass your filters. Click one to zoom to it.</p>
+          <p id="rank-sub">Counties that pass every filter, best score first. Click one to zoom to it.</p>
         </div>
-        <ol id="top-list" class="rank-list"></ol>
+        <div id="res-hero"></div>
+        <div class="fsec" id="res-list-sec">
+          <div class="fsec-head"><h3>Top counties</h3><span class="muted small" id="res-count"></span></div>
+          <div id="res-states"></div>
+          <p class="res-key"><span class="chip up">Strong</span> a strength for you <span class="chip down">Weak</span> a weak spot</p>
+          <ol id="top-list" class="rank-list"></ol>
+          <button id="res-more" class="btn res-more" hidden></button>
+        </div>
         <div id="miss-section"></div>
       </section>
 

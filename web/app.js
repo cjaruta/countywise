@@ -358,6 +358,31 @@ function recompute() {
   if (selectedState) renderStateCard(selectedState);
 }
 
+/**
+ * The match scores on the map and where its color classes break. One function so the map and the Results
+ * list always use the same breaks (quantile groups, or fixed bands for few counties or when asked for).
+ */
+function totalBreaks() {
+  const p = pal();
+  const topIds = settings.topN > 0 ? new Set(ranked.slice(0, settings.topN).map(([g]) => g)) : null;
+  const shown = ranked.filter(([g]) => !topIds || topIds.has(g)).map(([, r]) => r.total);
+  // Quantile groups are meaningless for a handful of counties, so fall back to fixed bands.
+  const absolute = settings.colorScale === "absolute" || shown.length < 10;
+  const breaks = absolute ? ABSOLUTE_BREAKS : shown.length ? quantileBreaks(shown, p.total.length) : [20, 40, 60, 80];
+  return { shown, absolute, breaks };
+}
+
+/** A score badge in the map's color for that score, so a row and its county on the map match. */
+function mapBadge(score) {
+  if (score === null || score === undefined) return badge(score);
+  const colors = pal().total, { breaks } = totalBreaks();
+  let i = 0;
+  while (i < breaks.length && score >= breaks[i]) i++;
+  const bg = colors[Math.min(i, colors.length - 1)];
+  const n = parseInt(bg.slice(1), 16), lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+  return `<span class="score-badge" style="background:${bg};color:${lum > 0.55 ? "#12251a" : "#ffffff"}">${Math.round(score)}</span>`;
+}
+
 /** Total view: match score of counties passing every must-have; color scale and "highlight top N". */
 function paintTotal() {
   const p = pal();
@@ -368,10 +393,7 @@ function paintTotal() {
       faded: !!topIds && r.passes && r.total !== null && !topIds.has(geoid),
     });
   }
-  const shown = ranked.filter(([g]) => !topIds || topIds.has(g)).map(([, r]) => r.total);
-  // Quantile groups are meaningless for a handful of counties, so fall back to fixed bands.
-  const absolute = settings.colorScale === "absolute" || shown.length < 10;
-  const breaks = absolute ? ABSOLUTE_BREAKS : shown.length ? quantileBreaks(shown, p.total.length) : [20, 40, 60, 80];
+  const { shown, absolute, breaks } = totalBreaks();
   map.setPaintProperty("county-fill", "fill-color", ["case",
     ["boolean", ["feature-state", "filtered"], false], p.filtered,
     ["boolean", ["feature-state", "nodata"], false], p.nodata,
@@ -1357,32 +1379,88 @@ function renderMissSection() {
       <ul class="miss-why">${x.miss.slice(0, 3).map((m) => `<li><b>${esc(m.label)}</b> ${esc(m.text)}</li>`).join("")}
         ${x.miss.length > 3 ? `<li class="more">and ${x.miss.length - 3} more</li>` : ""}</ul></li>`;
   }).join("");
-  el.innerHTML = `<div class="miss-head"><h3>Close, but they miss something</h3>
-      <p>${fmtInt(rows.length)} counties fail at least one of your filters. Ranked by their score on everything else, so a county that is great except for one miss comes first.</p></div>
+  // With only a few counties passing, the close misses are the next thing to look at, so they go first.
+  (ranked.length < 10 ? $("#res-hero") : $("#res-list-sec")).after(el);
+  el.innerHTML = `<details class="missd"><summary>Close, but they miss a filter <span>${fmtInt(rows.length)} counties</span></summary>
+    <p class="muted small">Ranked by their score on everything else, so a county that is great except for one miss comes first.</p>
     <ol class="miss-list">${items}</ol>
-    ${shown < rows.length ? `<button class="btn sm miss-more">Show ${Math.min(MISS_PAGE, rows.length - shown)} more</button>` : ""}`;
+    ${shown < rows.length ? `<button class="btn sm miss-more">Show ${Math.min(MISS_PAGE, rows.length - shown)} more</button>` : ""}</details>`;
+  const md = $("details.missd", el);
+  md.open = ui.missOpen !== undefined ? !!ui.missOpen : ranked.length < 10;
+  md.addEventListener("toggle", () => { ui.missOpen = md.open; saveUi(); });
   $$(".miss-list > li", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
   $(".miss-more", el)?.addEventListener("click", () => { ui.missShown = shown + MISS_PAGE; saveUi(); renderMissSection(); });
 }
 
 // ---------- Rankings panel ----------
 
+let listState = null;      // Results list limited to one state (list only; the map is untouched)
+let listShown = TOP_N_LIST;   // how many rows the list shows; grows with "Show more"
+
+/** The passing counties the list is showing: everyone, or just the chosen state. */
+const visibleRanked = () => (listState ? ranked.filter(([g]) => splitName(names[g])[1] === listState) : ranked);
+
+/** Summary card: how many pass, what you asked for (filters removable), what counts most, links to edit. */
+function renderResHero() {
+  const el = $("#res-hero");
+  const n = Object.keys(results).length;
+  const sum = HS.summarizeSettings(settings);
+  const conflict = ranked.length ? null : HS.findConflicts(settings, results);
+  const shownF = sum.filters.slice(0, 6), moreF = sum.filters.length - shownF.length;
+  el.innerHTML = `${conflictNotice(conflict)}<div class="hero res-hero${sum.filters.length && !ranked.length ? " empty" : ""}">
+      <div class="hero-num"><span class="big">${fmtInt(ranked.length)}</span><span class="of">of ${fmtInt(n)} counties pass${ranked.length === 1 ? "es" : ""}</span></div>
+      <div class="rh-row"><span class="rh-label">You asked for</span>
+        ${shownF.length ? `<span class="chips">${shownF.map((f) => `<span class="chip must">${esc(f.label)}<button type="button" class="cx" data-key="${esc(f.key)}" aria-label="Remove this filter">${ICON.x}</button></span>`).join("")}${moreF > 0 ? `<span class="muted small">+${moreF} more</span>` : ""}</span>`
+          : `<span class="muted">no filters</span>`}</div>
+      <div class="rh-row"><span class="rh-label">Counts most</span>
+        ${sum.priorities.length ? `<span class="rh-prio">${sum.priorities.map((p) => `<span><i class="th dot" data-theme="${p.id}"></i>${esc(p.label)} <b>${fmtPct(p.share)}</b></span>`).join("")}</span>` : `<span class="muted">nothing yet</span>`}</div>
+      <div class="rh-links"><button type="button" class="link-btn" data-go="filters">Edit filters</button><button type="button" class="link-btn" data-go="criteria">Edit priorities</button></div>
+    </div>`;
+  $$(".cx", el).forEach((b) => b.addEventListener("click", () => { HS.clearFilter(settings, b.dataset.key); mustSignature = null; schedule(); }));
+  $$(".relax", el).forEach((b) => b.addEventListener("click", () => relaxReq(b.dataset.key)));
+  $$("[data-go]", el).forEach((b) => b.addEventListener("click", () => showPanel(b.dataset.go)));
+}
+
+/** The states with the most passing counties, as chips that limit the list to one state. */
+function renderResStates() {
+  const el = $("#res-states");
+  const counts = {};
+  for (const [g] of ranked) { const st = splitName(names[g])[1]; counts[st] = (counts[st] || 0) + 1; }
+  let top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  if (listState && !top.some(([st]) => st === listState)) top = [[listState, counts[listState] || 0], ...top.slice(0, 5)];
+  if (Object.keys(counts).length < 2 && !listState) { el.innerHTML = ""; return; }
+  el.innerHTML = `<div class="rs-label">Where they are</div><div class="rs-chips">${top.map(([st, c]) =>
+    `<button type="button" class="st-chip${st === listState ? " on" : ""}" data-st="${st}" aria-pressed="${st === listState}">${esc(st)} <b>${fmtInt(c)}</b></button>`).join("")}
+    ${listState ? `<button type="button" class="link-btn" id="rs-clear">Show all states</button>` : ""}</div>`;
+  $$(".st-chip", el).forEach((b) => b.addEventListener("click", () => { listState = listState === b.dataset.st ? null : b.dataset.st; listShown = TOP_N_LIST; renderTopList(); }));
+  $("#rs-clear", el)?.addEventListener("click", () => { listState = null; listShown = TOP_N_LIST; renderTopList(); });
+}
+
 function renderTopList() {
-  const top = ranked.slice(0, TOP_N_LIST);
+  renderResHero();
+  renderResStates();
+  const all = visibleRanked();
+  const top = all.slice(0, listShown);
   $("#rank-sub").textContent = ranked.length
-    ? `Top ${Math.min(TOP_N_LIST, ranked.length)} of ${fmtInt(ranked.length)} counties that pass every filter. Green = a strength for you, red = a weak spot. Click one to zoom.`
-    : `No counties pass your filters. ${noneHint()}`;
+    ? "Counties that pass every filter, best score first. Click one to zoom to it."
+    : "No counties pass your filters.";
+  $("#res-count").textContent = ranked.length ? (listState ? `${fmtInt(all.length)} in ${listState}` : `showing ${fmtInt(top.length)} of ${fmtInt(all.length)}`) : "";
   const list = $("#top-list");
-  list.innerHTML = top.map(([g, r], i) => {
+  list.innerHTML = top.map(([g, r]) => {
+    const rank = ranks[g];
     const [county, st] = splitName(names[g]);
     const ex = HS.explain(settings, r);
     const ups = ex.filter((e) => e.sub >= HS.STRONG).slice(0, 2).map((e) => `<span class="chip up">${esc(e.crit.label)}</span>`);
     const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="chip down">${esc(e.crit.weakLabel || e.crit.label)}</span>`);
-    return `<li data-geoid="${g}" class="${g === selectedId ? "sel" : ""}"><span class="rk">${i + 1}</span>
-      <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(r.total)}
-      <span class="why">${[...ups, ...downs].join("") || `<span class="muted">Balanced across your preferences</span>`}</span></li>`;
+    return `<li data-geoid="${g}" class="${g === selectedId ? "sel" : ""}${rank <= 3 ? " top" : ""}"><span class="rk">${rank}</span>
+      <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${mapBadge(r.total)}
+      <span class="why">${ups.length ? `<span class="why-l">Strong</span>${ups.join("")}` : ""}${downs.length ? `<span class="why-l">Weak</span>${downs.join("")}` : ""}${ups.length || downs.length ? "" : `<span class="muted">Balanced across your preferences</span>`}</span></li>`;
   }).join("");
   $$("li", list).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
+  const more = $("#res-more");
+  more.hidden = top.length >= all.length;
+  more.textContent = `Show ${Math.min(TOP_N_LIST, all.length - top.length)} more`;
+  more.onclick = () => { listShown += TOP_N_LIST; renderTopList(); };
 }
 
 // ---------- state overview ----------
@@ -1777,6 +1855,7 @@ function renderDetails(geoid) {
   const tab = ["overview", "match", "data"].includes(ui.cardTab) ? ui.cardTab : "overview";
   el.innerHTML = `<div class="insp-head">
       <div class="insp-tools">
+        ${r.passes ? `<button class="icon-btn sm nav-prev" aria-label="Previous match" title="Previous match (up the list)">${ICON.chev}</button><button class="icon-btn sm nav-next" aria-label="Next match" title="Next match (down the list)">${ICON.chev}</button>` : ""}
         <button class="icon-btn sm expand" aria-label="${ui.cardWide ? "Collapse" : "Expand"}" title="${ui.cardWide ? "Collapse (Esc)" : "Expand"}">${ui.cardWide ? ICON.collapse : ICON.expand}</button>
         <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button></div>
       <h2>${esc(cname)}</h2><div class="state">${esc(st)}</div>
@@ -1798,6 +1877,15 @@ function renderDetails(geoid) {
     </div>`;
   $(".close", el).addEventListener("click", () => select(null));
   $(".expand", el).addEventListener("click", () => setCardWide(!ui.cardWide));
+  // Step through the matches in list order (the state-limited list when one is chosen).
+  const step = (d) => {
+    const list = visibleRanked().some(([g]) => g === geoid) ? visibleRanked() : ranked;
+    const i = list.findIndex(([g]) => g === geoid);
+    const next = list[(i + d + list.length) % list.length];
+    if (next) zoomTo(next[0]);
+  };
+  $(".nav-prev", el)?.addEventListener("click", () => step(-1));
+  $(".nav-next", el)?.addEventListener("click", () => step(1));
   $(".zoom-btn", el).addEventListener("click", () => zoomTo(geoid));
   $(".sat-btn", el).addEventListener("click", () => satelliteView(geoid));
   $(".state-btn", el)?.addEventListener("click", () => { select(null); selectState(st); });
