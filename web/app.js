@@ -41,6 +41,7 @@ const PALETTE = {
 };
 const ABSOLUTE_BREAKS = [40, 55, 70, 85];   // fixed bands for the "Absolute" color option
 const NEAR_MISS_SHOWN = 10;
+const MISS_PAGE = 25;      // closest-matches-that-miss list: rows per "show more" step
 const TOP_N_LIST = 25;
 const HIST_BINS = 40;
 // Aerial photos: USGS National Map imagery (USDA NAIP, ~1 m, public domain, US only)..
@@ -351,6 +352,7 @@ function recompute() {
   renderMustHaves();
   renderNearMisses();
   renderTopList();
+  renderMissSection();
   syncPresets();
   if (selectedId) renderDetails(selectedId);
   if (selectedState) renderStateCard(selectedState);
@@ -1097,6 +1099,53 @@ function renderNearMisses() {
   $$(".near-list li", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
 }
 
+/**
+ * What a county misses, in plain words: [{ label, text }] for each filter it fails, plus
+ * "no data" ones when the missing-data setting drops counties without data.
+ */
+function missList(geoid) {
+  const r = results[geoid];
+  const byKey = Object.fromEntries(analysis.reqs.map((q) => [q.key, q]));
+  const rows = r.fails.map((k) => byKey[k]).filter(Boolean)
+    .map((q) => ({ label: q.crit.label, text: missText(q.part, counties[geoid]) }));
+  if (settings.missing === "drop") {
+    for (const k of r.unknown) if (byKey[k]) rows.push({ label: byKey[k].crit.label, text: "no data for this county" });
+  }
+  return rows;
+}
+
+/**
+ * Results panel, second list: counties with a good match score that fail at least one filter,
+ * best score first (fewer misses first on a tie), each saying exactly what it misses. The first
+ * list only shows counties passing every filter, so a 99-score county with no lake would
+ * otherwise be invisible.
+ */
+function renderMissSection() {
+  const el = $("#miss-section");
+  if (!analysis.reqs.length) { el.innerHTML = ""; return; }
+  const rows = Object.entries(results)
+    .filter(([, r]) => !r.passes && r.total !== null)
+    .map(([g, r]) => ({ g, total: r.total, miss: missList(g) }))
+    .filter((x) => x.miss.length)
+    .sort((a, b) => b.total - a.total || a.miss.length - b.miss.length);
+  if (!rows.length) { el.innerHTML = ""; return; }
+  const shown = Math.min(rows.length, ui.missShown || MISS_PAGE);
+  const items = rows.slice(0, shown).map((x) => {
+    const [county, st] = splitName(names[x.g]);
+    return `<li data-geoid="${x.g}" class="${x.g === selectedId ? "sel" : ""}">
+      <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(x.total)}
+      <span class="miss-n">Misses ${x.miss.length}</span>
+      <ul class="miss-why">${x.miss.slice(0, 3).map((m) => `<li><b>${esc(m.label)}</b> ${esc(m.text)}</li>`).join("")}
+        ${x.miss.length > 3 ? `<li class="more">and ${x.miss.length - 3} more</li>` : ""}</ul></li>`;
+  }).join("");
+  el.innerHTML = `<div class="miss-head"><h3>Close, but they miss something</h3>
+      <p>${fmtInt(rows.length)} counties score well but fail at least one of your filters. Best score first.</p></div>
+    <ol class="miss-list">${items}</ol>
+    ${shown < rows.length ? `<button class="btn sm miss-more">Show ${Math.min(MISS_PAGE, rows.length - shown)} more</button>` : ""}`;
+  $$(".miss-list > li", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
+  $(".miss-more", el)?.addEventListener("click", () => { ui.missShown = shown + MISS_PAGE; saveUi(); renderMissSection(); });
+}
+
 // ---------- Rankings panel ----------
 
 function renderTopList() {
@@ -1470,6 +1519,16 @@ function ring(score) {
     <text x="32" y="38" text-anchor="middle">${score === null ? "–" : Math.round(score)}</text></svg>`;
 }
 
+/** Card banner: what this county misses, on every tab, so a high score never hides a failed filter. */
+function missBannerHtml(geoid) {
+  if (results[geoid].passes) return "";
+  const miss = missList(geoid);
+  if (!miss.length) return "";
+  return `<div class="miss-banner"><b>Misses ${miss.length === 1 ? "1 filter" : `${miss.length} filters`}</b>
+    ${miss.slice(0, 3).map((m) => `<div>${esc(m.label)}: ${esc(m.text)}</div>`).join("")}
+    ${miss.length > 3 ? `<div class="muted">and ${miss.length - 3} more, see the Match tab</div>` : ""}</div>`;
+}
+
 function renderDetails(geoid) {
   const el = $("#details");
   if (!geoid) { el.hidden = true; return; }
@@ -1493,6 +1552,7 @@ function renderDetails(geoid) {
         <button class="btn sm sat-btn">Satellite view</button>
         ${stateData?.[st] ? `<button class="btn sm state-btn">${esc(stateData[st].name)} overview</button>` : ""}</div>
       <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
+      ${missBannerHtml(geoid)}
       <div class="seg card-tabs" role="tablist">
         <button role="tab" data-tab="overview" class="${tab === "overview" ? "on" : ""}">Overview</button>
         <button role="tab" data-tab="match" class="${tab === "match" ? "on" : ""}">Match</button>

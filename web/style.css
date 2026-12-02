@@ -727,3 +727,23 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 12px; }
   color: var(--accent); background: var(--surface); text-decoration: none; }
 .ov-look a.look:hover { border-color: var(--accent); }
 .ov-look a.look::after { content: " \2197"; font-weight: 400; }
+
+/* Results: closest matches that miss a filter */
+#miss-section { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); }
+.miss-head h3 { margin: 0 0 2px; font-size: 14.5px; }
+.miss-head p { margin: 0 0 8px; font-size: 12.5px; color: var(--text-2); }
+.miss-list { list-style: none; margin: 0; padding: 0; }
+.miss-list > li { display: grid; grid-template-columns: 1fr auto auto; gap: 2px 8px; align-items: center; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.miss-list > li:hover { background: var(--surface-2); }
+.miss-list > li.sel { background: var(--accent-soft); }
+.miss-list .nm { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.miss-list .nm span { color: var(--text-3); font-weight: 500; margin-left: 4px; }
+.miss-n { font-size: 11px; font-weight: 700; color: var(--danger); background: var(--danger-soft); border-radius: 999px; padding: 2px 8px; }
+.miss-why { grid-column: 1 / -1; list-style: none; margin: 2px 0 0; padding: 0; font-size: 12px; color: var(--text-2); }
+.miss-why li { display: block; padding: 0; }
+.miss-why b { color: var(--danger); font-weight: 600; }
+.miss-why .more { color: var(--text-3); }
+.miss-more { margin: 8px 10px 0; }
+.miss-banner { margin: 10px 0 2px; padding: 8px 10px; border-radius: 8px; background: var(--danger-soft); border: 1px solid var(--danger); font-size: 12.5px; color: var(--text); }
+.miss-banner b { color: var(--danger); display: block; margin-bottom: 2px; }
+.miss-banner .muted { color: var(--text-3); }
