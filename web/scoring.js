@@ -714,6 +714,49 @@ HS.mergeSettings = (saved) => {
   return base;
 };
 
+/**
+ * Only what differs from the defaults, so a shared link stays short. HS.fromShareDelta rebuilds full
+ * settings from it (through mergeSettings, which also cleans anything odd in a hand-edited link).
+ */
+HS.shareDelta = (settings) => {
+  const base = HS.defaultSettings(), d = { v: HS.SETTINGS_VERSION };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  for (const k of ["preset", "colorScale", "topN", "missing"]) if (settings[k] !== base[k]) d[k] = settings[k];
+  const c = {};
+  for (const crit of settings.criteria) {
+    const b = base.criteria.find((x) => x.id === crit.id);
+    if (!b) continue;
+    const e = {}, parts = {};
+    if (crit.weight !== b.weight) e.w = crit.weight;
+    crit.parts.forEach((p, i) => {
+      const bp = b.parts[i], pe = {};
+      if (!bp) return;
+      for (const k of ["mode", "mix", "curve", "good", "metric", "require"]) if (!same(p[k], bp[k])) pe[k] = p[k];
+      if (Object.keys(pe).length) parts[i] = pe;
+    });
+    if (Object.keys(parts).length) e.p = parts;
+    if (Object.keys(e).length) c[crit.id] = e;
+  }
+  if (Object.keys(c).length) d.c = c;
+  return d;
+};
+
+/** Full settings from a share delta, or null when it is missing, malformed or from another settings version. */
+HS.fromShareDelta = (d) => {
+  if (!d || typeof d !== "object" || d.v !== HS.SETTINGS_VERSION) return null;
+  const s = HS.defaultSettings();
+  for (const k of ["preset", "colorScale", "topN", "missing"]) if (d[k] !== undefined) s[k] = d[k];
+  for (const [id, e] of Object.entries(d.c && typeof d.c === "object" ? d.c : {})) {
+    const crit = s.criteria.find((x) => x.id === id);
+    if (!crit || !e || typeof e !== "object") continue;
+    if (e.w !== undefined) s.criteria.find((x) => x.id === id).weight = e.w;
+    for (const [i, pe] of Object.entries(e.p && typeof e.p === "object" ? e.p : {})) {
+      if (crit.parts[i] && pe && typeof pe === "object") Object.assign(crit.parts[i], pe);
+    }
+  }
+  return HS.mergeSettings(s);
+};
+
 /** A default ideal-range curve for a metric that has none: 100 between its 25th and 75th percentiles. */
 HS.defaultCurve = (values) => {
   const v = values.filter((x) => x !== null && x !== undefined).sort((a, b) => a - b);

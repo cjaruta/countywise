@@ -242,6 +242,26 @@ if (!bankOk) failed++;
     if (!pass) failed++;
   }
 }
+// Share links (HS.shareDelta / HS.fromShareDelta): the delta round-trips and stays small.
+{
+  const def = HS.defaultSettings();
+  const st = HS.applyQuery(HS.parseQuery("must be on a lake, homes under 300k, East Coast, low crime").actions).settings;
+  st.criteria.find((c) => c.id === "solar").weight = 8;
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const back = HS.fromShareDelta(JSON.parse(JSON.stringify(HS.shareDelta(st))));
+  const none = HS.shareDelta(def);
+  const cases = [
+    ["share: untouched defaults give an almost empty delta", Object.keys(none).length === 1 && same(HS.fromShareDelta(none), def)],
+    ["share: a customized setup round-trips exactly", same(back, HS.mergeSettings(JSON.parse(JSON.stringify(st))))],
+    ["share: the delta is far smaller than the full settings", JSON.stringify(HS.shareDelta(st)).length < JSON.stringify(st).length / 10],
+    ["share: a wrong version, junk or null is rejected", HS.fromShareDelta({ v: -1 }) === null && HS.fromShareDelta(null) === null && HS.fromShareDelta("x") === null],
+    ["share: out-of-range values from a hand-edited link are clamped", HS.fromShareDelta({ v: HS.SETTINGS_VERSION, c: { solar: { w: 99 } } }).criteria.find((c) => c.id === "solar").weight === 10],
+  ];
+  for (const [label, pass] of cases) {
+    console.log(`${pass ? "[ok]" : "[FAIL]"} ${label}`);
+    if (!pass) failed++;
+  }
+}
 if (failed) {
   console.log(`${failed} search check(s) failed.`);
   process.exit(1);

@@ -58,6 +58,42 @@ const stateRanks = {};      // fact key -> { "TN": 1 = highest of the 48 states 
 
 let settings = loadSettings();
 let ui = loadUi();
+
+// ---------- share links: #s=<priorities and filters that differ from the defaults + compared counties> ----------
+const SHARE_BACKUP_KEY = `${STORAGE_KEY}:before-share`;
+let sharedView = false;
+
+function b64url(s) { return btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
+function unb64url(s) { return decodeURIComponent(escape(atob(s.replace(/-/g, "+").replace(/_/g, "/")))); }
+
+function shareUrl() {
+  const payload = { s: HS.shareDelta(settings), m: (ui.cmp || []).slice(0, 4) };
+  return `${location.origin}${location.pathname}#s=${b64url(JSON.stringify(payload))}`;
+}
+/** Settings and compare list from the page's #s= hash, or null (also for a damaged or old link). */
+function readShareHash() {
+  try {
+    const m = /^#s=([\w-]+)$/.exec(location.hash);
+    if (!m) return null;
+    const p = JSON.parse(unb64url(m[1]));
+    const s = HS.fromShareDelta(p.s);
+    if (!s) return null;
+    return { settings: s, cmp: (Array.isArray(p.m) ? p.m : []).filter((g) => /^\d{5}$/.test(g)).slice(0, 4) };
+  } catch { return null; }
+}
+{
+  const sh = readShareHash();
+  if (sh) {
+    // Keep the visitor's own setup so "Back to mine" can restore it.
+    try { localStorage.setItem(SHARE_BACKUP_KEY, JSON.stringify({ settings, cmp: ui.cmp || [] })); } catch { /* ignore */ }
+    settings = sh.settings;
+    ui.cmp = sh.cmp;
+    ui.panel = sh.cmp.length ? "compare" : "rank";
+    saveUi(); saveSettings();
+    sharedView = true;
+  }
+  if (location.hash.startsWith("#s=")) history.replaceState(null, "", location.pathname + location.search);
+}
 let counties = {};        // geoid -> { name, bbox, raw, pct, ref } from metrics.json
 let names = {};           // geoid -> "Sevier County, TN"
 let bboxes = {};          // geoid -> [[minLng, minLat], [maxLng, maxLat]]
@@ -150,6 +186,8 @@ function scoreColors(s) {
 const badge = (s) => { const [bg, fg] = scoreColors(s); return `<span class="score-badge" style="background:${bg};color:${fg}">${s === null ? "–" : Math.round(s)}</span>`; };
 
 // ---------- map ----------
+
+if (!window.maplibregl || !window.pmtiles) throw new Error("map libraries did not load");   // index.html shows the message
 
 const pmtilesProtocol = new pmtiles.Protocol();
 maplibregl.addProtocol("pmtiles", pmtilesProtocol.tile);
@@ -274,11 +312,17 @@ map.on("style.load", () => {
 
 map.once("load", async () => {
   // no-cache: re-check with the server each load, so new pipeline exports always show up.
-  const [metrics, states] = await Promise.all([
-    fetch("data/metrics.json", { cache: "no-cache" }).then((r) => r.json()),
-    // The state overview is optional: if states.json is missing, clicks just open counties.
-    fetch("data/states.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
-  ]);
+  let metrics, states;
+  try {
+    [metrics, states] = await Promise.all([
+      fetch("data/metrics.json", { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+      // The state overview is optional: if states.json is missing, clicks just open counties.
+      fetch("data/states.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    ]);
+  } catch (err) {
+    window.bootFail("Couldn't load the county data", "Check your internet connection and try again. If it keeps happening, the data file may be missing from the site.");
+    return;
+  }
   counties = HS.prepareCounties(metrics.counties);
   for (const [g, c] of Object.entries(counties)) {
     names[g] = c.name;
@@ -301,7 +345,16 @@ map.once("load", async () => {
   buildWhere();
   setUpMapInteraction();
   recompute();
+  const boot = $("#boot");
+  if (boot) { boot.classList.add("done"); setTimeout(() => boot.remove(), 400); }
 });
+// If the basemap cannot load (offline, blocked), "load" never fires: say so instead of a blank map.
+map.on("error", () => {
+  if (!dataReady && !map.isStyleLoaded()) window.bootFail("Couldn't load the basemap", "Check your internet connection and try again.");
+});
+setTimeout(() => {
+  if (!dataReady) window.bootFail("This is taking longer than expected", "The map or the county data has not finished loading. Check your connection, then try again.");
+}, 30000);
 
 /** A MapLibre step expression on a feature-state number: colors[0] below breaks[0], etc. */
 function stepOn(prop, colors, breaks) {
@@ -514,7 +567,7 @@ function renderStats() {
   const n = ranked.length, all = Object.keys(results).length;
   if (!n) { el.innerHTML = `<span class="none">No counties match</span><span class="muted">${esc(noneHint(true))}</span>`; return; }
   const [g, r] = ranked[0];
-  el.innerHTML = `<span><span class="big">${fmtInt(n)}</span> of ${fmtInt(all)} counties match</span>
+  el.innerHTML = `<span><span class="big">${fmtInt(n)}</span> of ${fmtInt(all)} counties<span class="sfx"> match</span></span>
     <span class="sep"></span>
     <span class="best"><small>Best match</small><a href="#" id="best-link">${esc(names[g])} · ${Math.round(r.total)}</a></span>`;
   $("#best-link").addEventListener("click", (e) => { e.preventDefault(); zoomTo(g); });
@@ -536,6 +589,52 @@ function showPanel(name) {
 }
 $$(".rail-btn").forEach((b) => b.addEventListener("click", () => showPanel(b.dataset.panel)));
 showPanel(ui.panel || "criteria");
+
+// ---------- share link buttons, notice and toast ----------
+
+function toast(msg) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { t.hidden = true; }, 4000);
+}
+async function copyShare() {
+  const url = shareUrl();
+  try { await navigator.clipboard.writeText(url); toast("Link copied. It holds your priorities, filters and compared counties."); }
+  catch { window.prompt("Copy this link:", url); }
+}
+$("#share-btn").addEventListener("click", copyShare);
+
+/** Shown after opening someone's link: what happened, and a way back to this browser's own setup. */
+function showShareNote() {
+  const el = $("#share-note");
+  el.hidden = !sharedView;
+  if (!sharedView) return;
+  el.innerHTML = `<b>You opened a shared view.</b> It replaced your priorities and filters while you look.
+    <span class="sn-actions"><button type="button" class="btn sm" data-back>Back to mine</button><button type="button" class="btn sm" data-keep>Keep this</button></span>`;
+  const done = () => { sharedView = false; el.hidden = true; try { localStorage.removeItem(SHARE_BACKUP_KEY); } catch { /* ignore */ } };
+  $("[data-keep]", el).addEventListener("click", done);
+  $("[data-back]", el).addEventListener("click", () => {
+    let mine = null;
+    try { mine = JSON.parse(localStorage.getItem(SHARE_BACKUP_KEY)); } catch { /* ignore */ }
+    for (const g of ui.cmp || []) if (map.getSource("counties")) setState(g, { cmp: false });
+    settings = HS.mergeSettings(mine?.settings);
+    ui.cmp = Array.isArray(mine?.cmp) ? mine.cmp : [];
+    saveUi();
+    lastQuery = null;
+    renderUnderstood();
+    view = null;
+    pickStates = false;
+    mustSignature = null;
+    syncModeControls();
+    buildCriteriaUI();
+    schedule();
+    refreshCmp();
+    done();
+  });
+}
+showShareNote();
 
 $("#theme-btn").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -1938,7 +2037,7 @@ function renderCompare() {
 
   el.innerHTML = `<div class="cmp-bar">
       <label class="cmp-diff"><input type="checkbox" id="cmp-diff" ${only ? "checked" : ""}> Show only differences</label>
-      <button type="button" class="btn sm" id="cmp-clear">Clear all</button></div>
+      <span class="cmp-bar-btns"><button type="button" class="btn sm" id="cmp-share">Copy link</button><button type="button" class="btn sm" id="cmp-clear">Clear all</button></span></div>
     ${cmpMsg ? `<div class="cmp-note">${esc(cmpMsg)}</div>` : ""}
     ${list.length < 2 ? `<div class="cmp-note">Add at least one more county to compare.</div>` : ""}
     <div class="cmp-scroll"><div class="cmp-grid" style="--n:${cols.length}">
@@ -1948,6 +2047,7 @@ function renderCompare() {
       ${summary}${sections}</div></div>
     <p class="cmp-key">Purple outline on the map = counties in this comparison. Highlighted cell = best of the group for that row. The bar is each county's 0-100 score for that criterion (full bar is best); priorities you turned on come first in each group, others are dimmed.</p>`;
   $("#cmp-diff", el).addEventListener("change", (e) => { ui.cmpDiff = e.target.checked; saveUi(); renderCompare(); });
+  $("#cmp-share", el).addEventListener("click", copyShare);
   $("#cmp-clear", el).addEventListener("click", () => { for (const g of ui.cmp || []) if (map.getSource("counties")) setState(g, { cmp: false }); ui.cmp = []; saveUi(); refreshCmp(); });
   $$("[data-rm]", el).forEach((b) => b.addEventListener("click", () => cmpToggle(b.dataset.rm)));
   $$("[data-zoom]", el).forEach((b) => b.addEventListener("click", () => zoomTo(b.dataset.zoom)));
