@@ -31,7 +31,7 @@
     <form id="search" class="search" role="search">
       <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="search-text" type="search" autocomplete="off" spellcheck="false" aria-label="Describe your ideal place"
-        placeholder="Describe your ideal place, e.g. on a lake, homes under $300k, low crime">
+        placeholder="Try: on a lake, homes under $300k">
       <kbd>Enter</kbd>
     </form>
     <div id="results-bar" class="stat" aria-live="polite"></div>
@@ -72,7 +72,7 @@
     <nav class="rail" aria-label="Panels">
       <button class="rail-btn active" data-panel="criteria" title="Rank counties by what matters to you">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
-        <span>Preferences</span></button>
+        <span>Priorities</span></button>
       <button class="rail-btn" data-panel="filters" title="Hide counties that don't meet your limits">
         <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8z"/></svg>
         <span>Filters</span><b id="must-count" class="badge" hidden></b></button>
@@ -87,14 +87,17 @@
     <aside class="panel" id="panel">
       <div id="understood"></div>
       <section id="panel-criteria" class="panel-body">
-        <div class="panel-head">
-          <h2>What matters to you</h2>
-          <p>Say how much each thing counts. The map and the ranking update as you go.</p>
+        <div class="panel-head landing">
+          <div class="eyebrow">Start here</div>
+          <h2>Find the county that fits your life</h2>
+          <p>Type what you want into the <b>search bar at the top</b>, like "on a lake, homes under $300k". Or start from a profile below, then
+            <b>scroll down through every category</b> and set how much each item counts.</p>
+          <button id="firstrun-open" class="linkbtn" hidden>Show the steps</button>
         </div>
         <div id="firstrun" class="firstrun" hidden>
           <ol>
-            <li><b>1</b><span><strong>Pick a profile</strong> or start from Balanced.</span></li>
-            <li><b>2</b><span><strong>Set each thing</strong> from Off to High. <em>Require</em> hides counties that fail it.</span></li>
+            <li><b>1</b><span><strong>Search</strong> in the bar at the top, or pick a profile below.</span></li>
+            <li><b>2</b><span><strong>Scroll down</strong> and open a category (Climate, Land, Cost...). Set each item from Off to High. <em>Require</em> hides counties that fail it.</span></li>
             <li><b>3</b><span><strong>Click a county</strong> on the map, or open <em>Results</em> for the best matches.</span></li>
           </ol>
           <button id="firstrun-ok" class="btn sm">Got it</button>
@@ -148,7 +151,7 @@
           <h3>Filters hide</h3>
           <p>Like filters on a car website: hard limits in real units (a median home under $300,000, a 100k+ city within
             60 minutes, on a lake). A county that fails any filter is grayed out and leaves the results.</p>
-          <h3>Preferences rank</h3>
+          <h3>Priorities rank</h3>
           <p>Your match score is a weighted average of the criteria you turned on. Low, Med, and High are weights 3, 5,
             and 8, and each step doubles a criterion's pull, so High dominates. <b>Require</b> (10) also adds that
             criterion's standard filter.</p>

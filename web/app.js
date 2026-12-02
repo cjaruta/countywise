@@ -536,12 +536,15 @@ const levelButtons = (label) => `<div class="seg" role="group" aria-label="How m
 function syncFirstRun() {
   const el = $("#firstrun");
   if (el) el.hidden = !!ui.tourDone;
+  const open = $("#firstrun-open");
+  if (open) open.hidden = !ui.tourDone;
 }
 function endFirstRun() {
   if (ui.tourDone) return;
   ui.tourDone = true; saveUi(); syncFirstRun();
 }
 $("#firstrun-ok")?.addEventListener("click", endFirstRun);
+$("#firstrun-open")?.addEventListener("click", () => { ui.tourDone = false; saveUi(); syncFirstRun(); });
 
 function buildCriteriaUI() {
   syncFirstRun();
@@ -569,19 +572,20 @@ function groupSection(theme) {
   const sec = document.createElement("section");
   sec.className = "group";
   sec.dataset.theme = theme.id;
-  // Themes that are off by default (People, Water) start collapsed until opened once.
-  const closedByDefault = crits.every((c) => c.weight === 0);
-  const closed = theme.id in ui.closed ? ui.closed[theme.id] : closedByDefault;
+  // Every category starts collapsed so the panel is a short list of colored headers; a category
+  // the user opened or closed before keeps that state.
+  const closed = theme.id in ui.closed ? ui.closed[theme.id] : true;
   sec.classList.toggle("closed", closed);
   sec.innerHTML = `
     <div class="group-head">
       <button class="group-toggle" aria-expanded="${!closed}">${ICON.chev}
-        <span class="group-name">${esc(theme.label)}</span><span class="group-sum"></span></button>
-      <span class="group-share"></span>
-      <select class="group-set" aria-label="Set every ${esc(theme.label)} criterion">
-        <option value="">Set all</option>${HS.LEVELS.filter(([id]) => id !== "must").map(([id, t]) => `<option value="${id}">${t}</option>`).join("")}
-      </select>
+        <span class="group-name">${esc(theme.label)}</span>
+        <span class="group-meta"><span class="group-sum"></span><span class="group-share"></span></span></button>
+      <button class="group-set-btn" aria-expanded="false" title="Set every item in ${esc(theme.label)} at once">Set all</button>
     </div>
+    <div class="group-setrow" hidden><span>Set every item in ${esc(theme.label)} to</span>
+      <div class="seg" role="group" aria-label="Set every ${esc(theme.label)} item">${HS.LEVELS.filter(([id]) => id !== "must")
+        .map(([id, t]) => `<button type="button" class="lv-${id}" data-level="${id}">${t}</button>`).join("")}</div></div>
     <div class="group-bar" aria-hidden="true"><i></i></div>
     <div class="group-body"></div>`;
   const body = $(".group-body", sec);
@@ -593,12 +597,17 @@ function groupSection(theme) {
     ui.closed[theme.id] = now;
     saveUi();
   });
-  $(".group-set", sec).addEventListener("change", (e) => {
-    if (!e.target.value) return;
-    for (const c of crits) { HS.setLevel(c, e.target.value); rerenderParts(c); }
-    e.target.value = "";
-    schedule();
+  const setBtn = $(".group-set-btn", sec), setRow = $(".group-setrow", sec);
+  setBtn.addEventListener("click", () => {
+    setRow.hidden = !setRow.hidden;
+    setBtn.setAttribute("aria-expanded", String(!setRow.hidden));
+    setBtn.classList.toggle("open", !setRow.hidden);
   });
+  $$("[data-level]", setRow).forEach((b) => b.addEventListener("click", () => {
+    for (const c of crits) { HS.setLevel(c, b.dataset.level); rerenderParts(c); }
+    setRow.hidden = true; setBtn.classList.remove("open"); setBtn.setAttribute("aria-expanded", "false");
+    schedule();
+  }));
   return sec;
 }
 
@@ -710,6 +719,8 @@ function updateCriteria() {
     $(".group-sum", sec).textContent = `${on} of ${crits.length} on` + (must ? ` · ${must} filter${must > 1 ? "s" : ""}` : "");
     $(".group-share", sec).textContent = share > 0 ? `${fmtPct(share)} of score` : "";
     $(".group-bar i", sec).style.width = `${Math.round(share * 100)}%`;
+    const levels = new Set(crits.map((c) => HS.levelOf(c)));   // a level lights up only when every item is at it
+    $$(".group-setrow [data-level]", sec).forEach((b) => b.classList.toggle("on", levels.size === 1 && levels.has(b.dataset.level)));
   }
 }
 
@@ -1564,9 +1575,11 @@ function renderDetails(geoid) {
   if (!geoid) { el.hidden = true; return; }
   const county = counties[geoid], r = results[geoid];
   const [cname, st] = splitName(names[geoid]);
+  // A county that misses filters says so once, in the red "Misses" box below, not here as well.
   const status = r.passes
     ? `<span class="status ok">${ICON.check} Passes every filter</span>`
-    : `<span class="status bad">${ICON.ban} Filtered out: fails ${r.fails.length || "a"} filter${r.fails.length === 1 ? "" : "s"}</span>`;
+    : missList(geoid).length ? ""
+    : `<span class="status bad">${ICON.ban} Filtered out</span>`;
   const meta = r.total === null ? `<b>Not enough data</b><span class="muted small">${r.nScores} of ${r.needed} scores needed</span>`
     : `<b>${r.passes ? `#${fmtInt(ranks[geoid])} of ${fmtInt(ranked.length)}` : "Not ranked"}</b><span class="muted small">match score out of 100</span>`;
 
