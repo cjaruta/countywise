@@ -1583,24 +1583,30 @@ const BIO_SECTIONS = [["known", "Known for", "star"], ["history", "History", "cl
 
 /**
  * "Look around" links: plain outbound links, no embeds, no API keys. They send the other
- * site only the county's name or its center point. Street View opens at the county's middle,
- * which can be a field with no coverage; Google then shows the nearest imagery or none.
+ * site only a place name or a point. Street View opens in the county's biggest town (Census
+ * Gazetteer point), because a county's middle is often a field with no imagery; counties with no
+ * Census town fall back to the middle. Photos are offered for the county and for its biggest town,
+ * since a small county's own name may find little.
  */
 function lookAroundHtml(geoid, county, b) {
   const bb = bboxes[geoid];
   if (!bb) return "";
-  const lat = ((bb[0][1] + bb[1][1]) / 2).toFixed(5), lng = ((bb[0][0] + bb[1][0]) / 2).toFixed(5);
+  const ll = (la, ln) => `${(+la).toFixed(5)},${(+ln).toFixed(5)}`;
+  const mid = ll((bb[0][1] + bb[1][1]) / 2, (bb[0][0] + bb[1][0]) / 2);
   const zoom = Math.max(8, Math.min(12, Math.round(Math.log2(360 / Math.max(0.05, bb[1][0] - bb[0][0])) + 0.5)));
-  const name = b?.title || `${county.name}`;
-  const q = encodeURIComponent(name);
+  const q = encodeURIComponent(b?.title || county.name);
+  const big = (b?.facts?.towns || [])[0];
+  const st = /, ([A-Z]{2})$/.exec(county.name)?.[1] || "";
+  const hasPt = big && big[2] !== null && big[2] !== undefined;
   const links = [
-    ["Google Maps", `https://www.google.com/maps/@${lat},${lng},${zoom}z`, "pin"],
-    ["Street View", `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${lat},${lng}`, "road"],
-    ["Photos", `https://www.google.com/search?tbm=isch&q=${q}`, "photo"],
-    ["Wikimedia Commons", `https://commons.wikimedia.org/w/index.php?search=${q}&ns6=1&ns14=1`, "photo"],
+    ["Google Maps", `https://www.google.com/maps/@${mid},${zoom}z`],
+    [big ? `Street View in ${big[0]}` : "Street View", `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${hasPt ? ll(big[2], big[3]) : mid}`],
+    ["County photos", `https://www.google.com/search?tbm=isch&q=${q}`],
+    ...(big ? [[`Photos of ${big[0]}`, `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(`${big[0]}, ${st}`)}`]] : []),
+    ["Wikimedia Commons", `https://commons.wikimedia.org/w/index.php?search=${q}&ns6=1&ns14=1`],
   ];
   return `<div class="ov-look"><span class="lbl">Look around</span>
-    ${links.map(([t, u]) => `<a class="look" href="${u}" target="_blank" rel="noopener noreferrer">${t}</a>`).join("")}</div>`;
+    ${links.map(([t, u]) => `<a class="look" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`).join("")}</div>`;
 }
 
 function overviewHtml(geoid, county) {

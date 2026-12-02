@@ -543,6 +543,10 @@ def check_bios() -> None:
     # Full-country coverage: thin Wikipedia articles leave a few gaps, so allow small shares.
     cov = len(bios) >= 3100 and len(missing["seat"]) <= 20 and len(missing["founded"]) <= 20 \
         and len(missing["pop"]) == 0 and len(missing["towns"]) <= 80 and len(empty) <= 40
+    # Street View link: the biggest town needs a Gazetteer point inside the lower 48.
+    no_pt = [g for g, b in bios.items() if b["facts"]["towns"] and not (
+        24 < (b["facts"]["towns"][0][2] or 0) < 50 and -125 < (b["facts"]["towns"][0][3] or 0) < -66)]
+    ok(len(no_pt) <= 5, f"bios: biggest town has coordinates for all but {len(no_pt)} counties")
     ok(cov and per_sec <= 3 and spot_ok,
        f"bios: {len(bios)} counties; facts missing {{{', '.join(f'{k}: {len(v)}' for k, v in missing.items())}}}, "
        f"no namesake {no_named}; at most {per_sec} sentences per section; {len(empty)} with no section; "
