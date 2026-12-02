@@ -494,11 +494,11 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .st-head .close { position: static; margin-left: 6px; }
 .st-sub { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--border); border-bottom: 1px solid var(--border); }
-.tile { background: var(--surface); padding: 10px 14px 12px; height: 88px; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; }
+.tile { background: var(--surface); padding: 10px 14px 12px; height: 100px; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; }
 .t-label { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
 .t-value { font-size: 19px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin-top: 1px; white-space: nowrap; }
 .t-value small { font-size: 13px; font-weight: 500; color: var(--text-3); letter-spacing: 0; }
-.t-sub { font-size: 12.5px; color: var(--text-3); margin-bottom: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.t-sub { flex-shrink: 0; font-size: 12.5px; color: var(--text-3); margin-bottom: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t-track { position: relative; height: 4px; border-radius: 2px; background: var(--surface-3); margin-top: auto; }
 .t-track > span { position: absolute; top: 50%; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
