@@ -124,8 +124,13 @@ select { padding-right: 24px; }
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .brand { width: calc(var(--rail-w) + var(--panel-w)); display: flex; align-items: center; gap: 10px; padding-left: 22px; flex: none; }
-.logo { width: 28px; height: 28px; padding: 5px; border-radius: 8px; background: var(--accent); fill: var(--on-accent); }
-.brand-name { font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
+.logo { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); }
+.logo path { fill: #fff; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+.logo .c1, .logo .c4 { fill-opacity: .45; }
+.logo .c3 { fill-opacity: .7; }
+.logo .pin { fill: var(--accent); }
+.brand-name { font-weight: 700; font-size: 17px; letter-spacing: -.02em; }
+.brand-name b { color: var(--accent); font-weight: 700; }
 .search {
   flex: 1; max-width: 640px; display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 10px 0 12px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; color: var(--text-3);
