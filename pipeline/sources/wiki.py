@@ -41,6 +41,11 @@ SPARQL = "https://query.wikidata.org/sparql"
 API = "https://en.wikipedia.org/w/api.php"
 WIKI = "https://en.wikipedia.org/wiki/"
 
+# Consolidated governments with no county seat in Wikidata: label them honestly, not "Independent city".
+SEAT_OVERRIDE = {"36005": "New York City (borough)", "36047": "New York City (borough)",
+                 "36061": "New York City (borough)", "36081": "New York City (borough)",
+                 "36085": "New York City (borough)", "11001": "Washington, D.C.",
+                 "08014": "Broomfield (city and county)"}
 PER_SECTION = 2          # sentences per labeled section
 SECTION_CHARS = 430      # characters per labeled section
 FACT_PROPS = {"seat": "P36", "founded": "P571", "named": "P138"}   # Wikidata: capital, inception, named after
@@ -444,7 +449,7 @@ def load(engine: Engine, states: list[str]) -> None:
             "facts": {
                 "pop": int(pop) if pop is not None else None,
                 "pop_change": round(change, 1) if change is not None else None,
-                "seat": wd.get("seat") or ("Independent city" if independent_city else None),
+                "seat": wd.get("seat") or SEAT_OVERRIDE.get(g) or ("Independent city" if independent_city else None),
                 "founded": wd.get("founded"),
                 "named": wd.get("named") or namesake_from_text(a["extract"]),
                 "towns": towns.get(g, []),
