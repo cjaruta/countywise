@@ -626,7 +626,7 @@ HS.mergeSettings = (saved) => {
   if (["relative", "absolute"].includes(saved.colorScale)) base.colorScale = saved.colorScale;
   if (Number.isInteger(saved.topN) && saved.topN >= 0) base.topN = saved.topN;
   if (["keep", "drop"].includes(saved.missing)) base.missing = saved.missing;
-  if (HS.PRESETS.some((p) => p.id === saved.preset)) base.preset = saved.preset;
+  if (HS.PRESETS.some((p) => p.id === saved.preset) || /^mine:/.test(saved.preset || "")) base.preset = saved.preset;
   // a save that is still the untouched old (homestead) Balanced moves to the new defaults.
   const oldDefault = saved.preset === "balanced" && (saved.criteria || []).every((c) =>
     c.weight === (c.id in HOMESTEAD ? HOMESTEAD[c.id] : base.criteria.find((b) => b.id === c.id)?.weight));

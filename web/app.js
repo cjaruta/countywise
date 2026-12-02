@@ -1972,11 +1972,90 @@ function buildPresets() {
   }));
 }
 
+// ---------- your own profiles: up to 3, saved in this browser's localStorage ----------
+
+const PROFILES_KEY = "countywise.profiles.v1";
+const MAX_PROFILES = 3;
+let profiles = loadProfiles();     // [{ id, name, settings }]
+let namingProfile = false;         // the inline "name it" form is open
+
+function loadProfiles() {
+  try {
+    const a = JSON.parse(localStorage.getItem(PROFILES_KEY));
+    return Array.isArray(a) ? a.filter((p) => p && typeof p.id === "string" && typeof p.name === "string" && p.settings).slice(0, MAX_PROFILES) : [];
+  } catch { return []; }
+}
+function saveProfiles() {
+  try { localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles)); } catch { /* storage blocked: profiles last until reload */ }
+}
+
+/** Apply a saved profile: its weights, must-haves and states; keeps this browser's color, top-N and missing-data choices. */
+function loadProfile(id) {
+  const p = profiles.find((x) => x.id === id);
+  if (!p) return;
+  const next = HS.mergeSettings(JSON.parse(JSON.stringify(p.settings)));
+  next.colorScale = settings.colorScale; next.topN = settings.topN; next.missing = settings.missing;
+  next.preset = `mine:${id}`;
+  settings = next;
+  lastQuery = null;
+  renderUnderstood();
+  view = null;
+  mustSignature = "";
+  syncModeControls();
+  buildCriteriaUI();
+  schedule();
+}
+
+function renderProfiles() {
+  const el = $("#my-profiles");
+  if (!el) return;
+  const rows = profiles.map((p) => `<div class="mp-row${settings.preset === `mine:${p.id}` ? " on" : ""}" data-id="${esc(p.id)}">
+      <button class="mp-load" title="Use this profile"><span class="dot"></span>${esc(p.name)}</button>
+      <button class="mp-update btn sm" title="Replace this profile with the settings you have now">Update</button>
+      <button class="mp-del icon-btn sm" aria-label="Delete ${esc(p.name)}" title="Delete this profile">${ICON.x}</button></div>`).join("");
+  const add = profiles.length >= MAX_PROFILES ? `<p class="muted small">You have 3 profiles, the most you can save. Delete one to save another.</p>`
+    : namingProfile ? `<form class="mp-form"><input class="mp-name" maxlength="24" placeholder="Name it, e.g. Our dream home" aria-label="Profile name" autocomplete="off">
+        <button class="btn sm primary" type="submit">Save</button><button class="btn sm mp-cancel" type="button">Cancel</button></form>`
+    : `<button class="mp-add">+ Save my current settings as a profile</button>`;
+  const typed = $(".mp-name", el)?.value || "";   // keep half-typed text if something re-renders
+  el.innerHTML = rows + add;
+  if (typed && $(".mp-name", el)) $(".mp-name", el).value = typed;
+  $$(".mp-row", el).forEach((row) => {
+    const id = row.dataset.id;
+    $(".mp-load", row).addEventListener("click", () => loadProfile(id));
+    $(".mp-update", row).addEventListener("click", () => {
+      const p = profiles.find((x) => x.id === id);
+      p.settings = JSON.parse(JSON.stringify(settings)); p.settings.preset = `mine:${id}`;
+      settings.preset = `mine:${id}`; saveProfiles(); saveSettings(); syncPresets();
+    });
+    $(".mp-del", row).addEventListener("click", () => {
+      const p = profiles.find((x) => x.id === id);
+      if (!confirm(`Delete the profile "${p.name}"?`)) return;
+      profiles = profiles.filter((x) => x.id !== id);
+      saveProfiles(); renderProfiles();
+    });
+  });
+  $(".mp-add", el)?.addEventListener("click", () => { namingProfile = true; renderProfiles(); $(".mp-name", el)?.focus(); });
+  $(".mp-cancel", el)?.addEventListener("click", () => { namingProfile = false; renderProfiles(); });
+  $(".mp-form", el)?.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = ($(".mp-name", el).value.trim() || `My profile ${profiles.length + 1}`).slice(0, 24);
+    const id = `p${Date.now().toString(36)}`;
+    const snap = JSON.parse(JSON.stringify(settings)); snap.preset = `mine:${id}`;
+    profiles.push({ id, name, settings: snap });
+    settings.preset = `mine:${id}`;
+    namingProfile = false; saveProfiles(); saveSettings(); syncPresets();
+  });
+}
+
 /** Highlight the profile the current settings started from, and say what it does. */
 function syncPresets() {
   $$("[data-preset]").forEach((b) => b.classList.toggle("on", b.dataset.preset === settings.preset));
   const p = HS.PRESETS.find((x) => x.id === settings.preset);
-  $("#preset-blurb").textContent = p ? p.blurb : settings.preset === "search" ? "From your search. Change anything below." : "";
+  const mine = profiles.find((x) => settings.preset === `mine:${x.id}`);
+  $("#preset-blurb").textContent = p ? p.blurb : settings.preset === "search" ? "From your search. Change anything below."
+    : mine ? `Your profile "${mine.name}". Changes you make below are not saved to it until you press Update.` : "";
+  renderProfiles();
 }
 
 /** Put the settings popover controls in step with settings (on load and after reset). */
