@@ -8,13 +8,17 @@ Formerly Homestead Scout: it started as a homesteading tool, and homesteading re
 
 Status: complete for the lower 48 and runs locally; a public site is coming.
 
-![Map of all 3,109 counties colored by match score, with the Preferences panel](assets/map.png)
+![Map of the counties that match a plain-English search, colored by match score, with the priorities panel](assets/map.png)
 
 ## What you can do
 - **Weigh what matters.** Set each criterion to Off, Low, Med, High or Require. Require also makes it a filter (for example "homes under $300,000" or "within an hour of a 1M+ metro").
 - **Describe it in words.** For example "a small town near a lake in the Southeast, under $250k, low crime, fast internet". The search shows exactly what it understood and what it didn't.
 - **See why a county scores what it does.** Each criterion's weight, its 0-100 score, the points it adds or takes away, the real numbers behind it, the U.S. median and the source. Expand the card to read every measure for the county.
+- **Compare counties side by side.** Add up to 4 counties with the Compare button on a county card (or the + in the Results list) and open the Compare tab: one column per county, every criterion with its real values, the best in each row highlighted, and a "show only differences" switch.
+- **Share what you found.** The link button in the top bar copies a link that carries your priorities, filters and compared counties (it lives in the address, so nothing is stored on a server). Whoever opens it sees your view, with a one-click way back to their own settings.
 - **Compare states.** Population, taxes, home prices, politics and land, with the best-matching counties in each state.
+
+![Compare tab: four counties side by side, best value highlighted in each row](assets/compare.png)
 
 ![Expanded county card: how each criterion matches, and every measure with U.S. median and percentile](assets/county-card.png)
 
