@@ -1263,20 +1263,20 @@ function renderAdd() {
     const pop = HS.POPULAR_FILTERS.map((f) => `<button type="button" class="pop${active.has(f.key) ? " done" : ""}" data-key="${f.key}" ${active.has(f.key) ? "disabled" : ""}>${active.has(f.key) ? ICON.check : "+"} ${esc(f.label)}</button>`).join("");
     const byTheme = {};
     for (const o of opts) (byTheme[o.themeId] ||= []).push(o);
-    const tiles = [`<button type="button" class="tile th${addState.theme === "location" ? " on" : ""}" data-theme="location" data-t="location"><b>Where</b><span class="tn">${locOn ? "set" : "regions"}</span></button>`]
-      .concat(HS.THEMES.filter((t) => t.id !== "location" && byTheme[t.id]).map((t) => `<button type="button" class="tile th${addState.theme === t.id ? " on" : ""}" data-theme="${t.id}" data-t="${t.id}"><b>${esc(t.label)}</b><span class="tn">${byTheme[t.id].length}</span></button>`)).join("");
+    const tiles = [`<button type="button" class="topic-tile th${addState.theme === "location" ? " on" : ""}" data-theme="location" data-t="location"><b>Where</b><span class="tn">${locOn ? "set" : "regions"}</span></button>`]
+      .concat(HS.THEMES.filter((t) => t.id !== "location" && byTheme[t.id]).map((t) => `<button type="button" class="topic-tile th${addState.theme === t.id ? " on" : ""}" data-theme="${t.id}" data-t="${t.id}"><b>${esc(t.label)}</b><span class="tn">${byTheme[t.id].length}</span></button>`)).join("");
     let list = "";
     if (addState.theme === "location") {
       list = `<div class="opt-list">${Object.entries(HS.REGIONS).map(([id, r]) => `<button type="button" class="opt th" data-region="${id}"><span class="opt-name">${esc(r.label)}</span><span class="opt-text">${r.states.length} states</span></button>`).join("")}
         <button type="button" class="opt th" data-region="custom"><span class="opt-name">States I pick</span><span class="opt-text">Tick the states yourself</span></button></div>`;
     } else if (addState.theme && byTheme[addState.theme]) list = `<div class="opt-list">${byTheme[addState.theme].map((o) => optButton(o, false)).join("")}</div>`;
     html = `<div class="tray-label">Popular</div><div class="pops">${pop}</div>
-      <div class="tray-label">Browse by topic</div><div class="tiles">${tiles}</div>${list}`;
+      <div class="tray-label">Browse by topic</div><div class="topic-tiles">${tiles}</div>${list}`;
   }
   el.innerHTML = html;
   $$(".opt[data-key], .pop:not(.done)", el).forEach((b) => b.addEventListener("click", () => addMust(b.dataset.key)));
   $$(".opt[data-region]", el).forEach((b) => b.addEventListener("click", () => addRegion(b.dataset.region)));
-  $$(".tile", el).forEach((b) => b.addEventListener("click", () => { addState.theme = addState.theme === b.dataset.t ? null : b.dataset.t; renderAdd(); }));
+  $$(".topic-tile", el).forEach((b) => b.addEventListener("click", () => { addState.theme = addState.theme === b.dataset.t ? null : b.dataset.t; renderAdd(); }));
 }
 
 /** Pick a Location from the tray: a named region, or "States I pick" (opens the state grid). */
