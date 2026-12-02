@@ -1029,3 +1029,22 @@ table.sources { border-collapse: collapse; width: 100%; font-size: 13px; }
 .asked .chip .cx { width: 22px; height: 22px; margin-left: 2px; }
 .conflict + .asked { margin-top: 0; }
 #res-list-sec .fsec-head { align-items: baseline; }
+
+/* Category card: header and body join into one card; the whole header is the click target. */
+.group-head { grid-template-areas: "name bar" "meta meta" "share share"; cursor: pointer; transition: background .12s; }
+.group-head:hover { background: color-mix(in srgb, var(--th) 18%, var(--surface)); }
+.group-head .group-bar { grid-area: share; margin: 4px 0 0; }
+.group:not(.closed) .group-head { border-radius: 12px 12px 0 0; border-bottom-color: transparent; }
+.group:not(.closed) .group-body { border-top: none; border-radius: 0 0 12px 12px; margin-top: 0; }
+.group-toggle .chev { color: var(--th); width: 18px; height: 18px; stroke-width: 3; }
+.group:not(.closed) .group-toggle .chev { transform: none; }
+.group-seg { cursor: default; }
+/* Criterion rows: a chevron says they expand. */
+.crit-main { display: flex; align-items: flex-start; gap: 6px; }
+.crit-main .chev { width: 16px; height: 16px; margin-top: 2px; flex: none; color: var(--text-3); transform: rotate(-90deg); transition: transform .15s, color .15s; }
+.crit:hover .crit-main .chev { color: var(--th, var(--accent)); }
+.crit.open .crit-main .chev { transform: none; color: var(--th, var(--accent)); }
+.crit.open { box-shadow: inset 3px 0 0 var(--th, var(--accent)); }
+.crit-desc { padding-left: 22px; }
+.crit-details { padding-left: 35px; }
+.group .group-head .group-bar, .group:not(.closed) .group-head .group-bar { margin: 2px 0 0; }

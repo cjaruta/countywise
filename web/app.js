@@ -608,19 +608,20 @@ function groupSection(theme) {
       <div class="group-meta"><span class="group-sum"></span><span class="group-share"></span></div>
       <div class="seg group-seg" role="group" aria-label="Set every ${esc(theme.label)} item at once">${HS.LEVELS.filter(([id]) => id !== "must")
         .map(([id, t]) => `<button type="button" class="lv-${id}" data-level="${id}" title="Set every item in ${esc(theme.label)} to ${t}">${t}</button>`).join("")}</div>
+      <div class="group-bar" aria-hidden="true"><i></i></div>
     </div>
-    <div class="group-bar" aria-hidden="true"><i></i></div>
     <div class="group-body"></div>`;
   const body = $(".group-body", sec);
   crits.forEach((crit) => body.appendChild(criterionRow(crit)));
-  $(".group-toggle", sec).addEventListener("click", () => {
+  // Anywhere on the header (except the level bar) opens or closes the category.
+  $(".group-head", sec).addEventListener("click", (e) => {
+    if (e.target.closest(".group-seg")) return;
     const now = !sec.classList.contains("closed");
     sec.classList.toggle("closed", now);
     $(".group-toggle", sec).setAttribute("aria-expanded", String(!now));
     ui.closed[theme.id] = now;
     saveUi();
   });
-  $(".group-meta", sec).addEventListener("click", () => $(".group-toggle", sec).click());
   $$(".group-seg [data-level]", sec).forEach((b) => b.addEventListener("click", () => {
     for (const c of crits) { HS.setLevel(c, b.dataset.level); rerenderParts(c); }
     schedule();
@@ -635,7 +636,7 @@ function criterionRow(crit) {
   row.classList.toggle("open", !!ui.open[crit.id]);
   row.innerHTML = `
     <div class="crit-row">
-      <button class="crit-main" aria-expanded="${!!ui.open[crit.id]}" title="Show details">
+      <button class="crit-main" aria-expanded="${!!ui.open[crit.id]}" title="Show details">${ICON.chev}
         <span class="crit-name">${esc(crit.label)}<span class="share"></span><span class="pill must" hidden>Filter</span><span class="pill nodata" hidden>No data</span></span>
       </button>
       ${levelButtons(crit.label)}
