@@ -973,7 +973,7 @@ function renderClearBar() {
 }
 /** Rebuild every control that shows filters after settings were replaced wholesale. */
 function afterFilterReset() {
-  mustSignature = "";
+  mustSignature = null;
   syncModeControls();
   buildCriteriaUI();
   schedule();
@@ -1027,7 +1027,7 @@ function updateWhere() {
   $(".where-sum", el).textContent = on ? `${r.states.length} states · removes ${fmtInt(q ? q.removes : 0)}` : "no limit";
 }
 
-let mustSignature = "";   // rebuild the rows only when the set of must-haves changes (keeps focus while typing)
+let mustSignature = null;   // null forces a rebuild (an empty string is a real signature: no filters); rebuild the rows only when the set of must-haves changes (keeps focus while typing)
 
 function mustLabel(q) {
   const size = q.part.sizeOptions ? ` (${q.part.sizeOptions[q.part.metric]})` : "";
@@ -1996,7 +1996,7 @@ function applySearch() {
   settings = next;
   lastQuery.chips = chips;
   view = null;
-  mustSignature = "";
+  mustSignature = null;
   buildCriteriaUI();
   syncModeControls();
   showPanel("criteria");
@@ -2049,7 +2049,7 @@ function buildPresets() {
     lastQuery = null;
     renderUnderstood();
     view = null;
-    mustSignature = "";
+    mustSignature = null;
     syncModeControls();
     buildCriteriaUI();
     schedule();
@@ -2084,7 +2084,7 @@ function loadProfile(id) {
   lastQuery = null;
   renderUnderstood();
   view = null;
-  mustSignature = "";
+  mustSignature = null;
   syncModeControls();
   buildCriteriaUI();
   schedule();
@@ -2162,7 +2162,7 @@ $("#reset").addEventListener("click", () => {
   lastQuery = null;
   renderUnderstood();
   view = null;
-  mustSignature = "";
+  mustSignature = null;
   syncModeControls();
   buildCriteriaUI();
   schedule();
