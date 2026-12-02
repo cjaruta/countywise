@@ -84,9 +84,16 @@
       <div id="understood"></div>
       <section id="panel-criteria" class="panel-body">
         <div class="panel-head">
-          <h2>Preferences</h2>
-          <p>Rank counties by what matters to you. Higher settings count more toward the match score.
-            <b>Require</b> also adds a filter.</p>
+          <h2>What matters to you</h2>
+          <p>Say how much each thing counts. The map and the ranking update as you go.</p>
+        </div>
+        <div id="firstrun" class="firstrun" hidden>
+          <ol>
+            <li><b>1</b><span><strong>Pick a profile</strong> or start from Balanced.</span></li>
+            <li><b>2</b><span><strong>Set each thing</strong> from Off to High. <em>Require</em> hides counties that fail it.</span></li>
+            <li><b>3</b><span><strong>Click a county</strong> on the map, or open <em>Results</em> for the best matches.</span></li>
+          </ol>
+          <button id="firstrun-ok" class="btn sm">Got it</button>
         </div>
         <div class="presets">
           <div class="eyebrow">Start from a profile</div>

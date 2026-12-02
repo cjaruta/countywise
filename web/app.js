@@ -532,7 +532,19 @@ document.addEventListener("keydown", (e) => {
 const levelButtons = (label) => `<div class="seg" role="group" aria-label="How much ${esc(label)} matters">${HS.LEVELS
   .map(([id, text]) => `<button type="button" class="lv-${id}" data-level="${id}">${text}</button>`).join("")}</div>`;
 
+/** First-run strip: three steps, shown until dismissed or the first county click. */
+function syncFirstRun() {
+  const el = $("#firstrun");
+  if (el) el.hidden = !!ui.tourDone;
+}
+function endFirstRun() {
+  if (ui.tourDone) return;
+  ui.tourDone = true; saveUi(); syncFirstRun();
+}
+$("#firstrun-ok")?.addEventListener("click", endFirstRun);
+
 function buildCriteriaUI() {
+  syncFirstRun();
   const root = $("#criteria");
   root.innerHTML = "";
   for (const theme of HS.THEMES) {
@@ -570,6 +582,7 @@ function groupSection(theme) {
         <option value="">Set all</option>${HS.LEVELS.filter(([id]) => id !== "must").map(([id, t]) => `<option value="${id}">${t}</option>`).join("")}
       </select>
     </div>
+    <div class="group-bar" aria-hidden="true"><i></i></div>
     <div class="group-body"></div>`;
   const body = $(".group-body", sec);
   crits.forEach((crit) => body.appendChild(criterionRow(crit)));
@@ -696,6 +709,7 @@ function updateCriteria() {
     const share = crits.reduce((a, c) => a + shares[c.id], 0);
     $(".group-sum", sec).textContent = `${on} of ${crits.length} on` + (must ? ` · ${must} filter${must > 1 ? "s" : ""}` : "");
     $(".group-share", sec).textContent = share > 0 ? `${fmtPct(share)} of score` : "";
+    $(".group-bar i", sec).style.width = `${Math.round(share * 100)}%`;
   }
 }
 
@@ -1506,6 +1520,7 @@ function satelliteView(g) {
 }
 
 function select(geoid) {
+  if (geoid) endFirstRun();
   if (geoid && selectedState) clearState();
   if (selectedId && map.getSource("counties")) setState(selectedId, { selected: false });
   selectedId = geoid;
