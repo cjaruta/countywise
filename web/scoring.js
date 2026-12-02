@@ -576,6 +576,26 @@ HS.scoreCounty = (settings, county) => {
 };
 
 /**
+ * Match score with some criteria left out: the weighted mean of the county's existing
+ * criterion scores (result.subs) over the preferred criteria NOT in `skipIds`. Used to rank
+ * counties that fail a filter by how well they do on everything else. Same data rule as the
+ * real score: it needs scores for MIN_SHARE of the remaining preferred criteria, else null.
+ */
+HS.scoreWithout = (settings, result, skipIds) => {
+  let sum = 0, weights = 0, nScores = 0, nPref = 0;
+  for (const crit of settings.criteria) {
+    if (!HS.isPreferred(crit) || skipIds.has(crit.id)) continue;
+    nPref++;
+    const s = result.subs[crit.id];
+    if (s === null || s === undefined) continue;
+    nScores++;
+    sum += HS.effective(crit) * s;
+    weights += HS.effective(crit);
+  }
+  return nPref > 0 && nScores >= Math.ceil(HS.MIN_SHARE * nPref) && weights > 0 ? sum / weights : null;
+};
+
+/**
  * Explain what the requirements are doing, given every county's scoreCounty result.
  * Returns { counties, passing, reqs: [{ key, crit, part, removes, onlyThis, unknown }], nearMisses }.
  * - removes:  counties that fail this requirement (whatever else they fail)

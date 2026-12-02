@@ -1107,39 +1107,44 @@ function missList(geoid) {
   const r = results[geoid];
   const byKey = Object.fromEntries(analysis.reqs.map((q) => [q.key, q]));
   const rows = r.fails.map((k) => byKey[k]).filter(Boolean)
-    .map((q) => ({ label: q.crit.label, text: missText(q.part, counties[geoid]) }));
+    .map((q) => ({ id: q.crit.id, label: q.crit.label, text: missText(q.part, counties[geoid]) }));
   if (settings.missing === "drop") {
-    for (const k of r.unknown) if (byKey[k]) rows.push({ label: byKey[k].crit.label, text: "no data for this county" });
+    for (const k of r.unknown) if (byKey[k]) rows.push({ id: byKey[k].crit.id, label: byKey[k].crit.label, text: "no data for this county" });
   }
   return rows;
 }
 
 /**
- * Results panel, second list: counties with a good match score that fail at least one filter,
- * best score first (fewer misses first on a tie), each saying exactly what it misses. The first
+ * Results panel, second list: counties that fail at least one filter, ranked by their
+ * match score with the failed criteria left out (fewer misses first on a tie), each saying exactly what it misses. The first
  * list only shows counties passing every filter, so a 99-score county with no lake would
  * otherwise be invisible.
  */
 function renderMissSection() {
   const el = $("#miss-section");
   if (!analysis.reqs.length) { el.innerHTML = ""; return; }
+  // Rank by the score on everything EXCEPT what the county fails, so "99 apart from the lake" comes first.
   const rows = Object.entries(results)
-    .filter(([, r]) => !r.passes && r.total !== null)
-    .map(([g, r]) => ({ g, total: r.total, miss: missList(g) }))
-    .filter((x) => x.miss.length)
-    .sort((a, b) => b.total - a.total || a.miss.length - b.miss.length);
+    .filter(([, r]) => !r.passes)
+    .map(([g, r]) => {
+      const miss = missList(g);
+      return { g, total: r.total, miss, adj: HS.scoreWithout(settings, r, new Set(miss.map((m) => m.id))) };
+    })
+    .filter((x) => x.miss.length && x.adj !== null)
+    .sort((a, b) => b.adj - a.adj || a.miss.length - b.miss.length);
   if (!rows.length) { el.innerHTML = ""; return; }
   const shown = Math.min(rows.length, ui.missShown || MISS_PAGE);
   const items = rows.slice(0, shown).map((x) => {
     const [county, st] = splitName(names[x.g]);
     return `<li data-geoid="${x.g}" class="${x.g === selectedId ? "sel" : ""}">
-      <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(x.total)}
+      <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${badge(x.adj)}
       <span class="miss-n">Misses ${x.miss.length}</span>
+      <span class="miss-adj">${Math.round(x.adj)} on everything else${x.total === null ? "" : `, ${Math.round(x.total)} overall`}</span>
       <ul class="miss-why">${x.miss.slice(0, 3).map((m) => `<li><b>${esc(m.label)}</b> ${esc(m.text)}</li>`).join("")}
         ${x.miss.length > 3 ? `<li class="more">and ${x.miss.length - 3} more</li>` : ""}</ul></li>`;
   }).join("");
   el.innerHTML = `<div class="miss-head"><h3>Close, but they miss something</h3>
-      <p>${fmtInt(rows.length)} counties score well but fail at least one of your filters. Best score first.</p></div>
+      <p>${fmtInt(rows.length)} counties fail at least one of your filters. Ranked by their score on everything else, so a county that is great except for one miss comes first.</p></div>
     <ol class="miss-list">${items}</ol>
     ${shown < rows.length ? `<button class="btn sm miss-more">Show ${Math.min(MISS_PAGE, rows.length - shown)} more</button>` : ""}`;
   $$(".miss-list > li", el).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
