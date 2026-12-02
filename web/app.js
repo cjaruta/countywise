@@ -31,12 +31,12 @@ const PALETTE = {
   light: {
     style: "https://tiles.openfreemap.org/styles/positron",
     total: ["#e8f2e1", "#bfdfb0", "#7fc18d", "#36986b", "#0b6a4c"],
-    filtered: "#e3e6ea", nodata: "#b9c0c8", faded: "#f2f4f6", line: "#ffffff", hover: "#0f1720", selected: "#f97316", stateLine: "#4b5563",
+    filtered: "#e3e6ea", nodata: "#b9c0c8", faded: "#f2f4f6", line: "#ffffff", hover: "#0f1720", selected: "#f97316", cmp: "#7c3aed", stateLine: "#4b5563",
   },
   dark: {
     style: "https://tiles.openfreemap.org/styles/dark",
     total: ["#1c3b34", "#1f5e4a", "#2b8c63", "#55bd78", "#aaeea0"],
-    filtered: "#1e232a", nodata: "#3b434e", faded: "#171b21", line: "#0b0e12", hover: "#ffffff", selected: "#fb923c", stateLine: "#aab4c0",
+    filtered: "#1e232a", nodata: "#3b434e", faded: "#171b21", line: "#0b0e12", hover: "#ffffff", selected: "#fb923c", cmp: "#a78bfa", stateLine: "#aab4c0",
   },
 };
 const ABSOLUTE_BREAKS = [40, 55, 70, 85];   // fixed bands for the "Absolute" color option
@@ -66,6 +66,9 @@ let analysis = null;      // HS.analyze: what each must-have removes
 let ranks = {};           // geoid -> rank among counties that pass every must-have
 let ranked = [];          // [[geoid, result]] best first
 let selectedId = null;
+const CMP_MAX = 4;          // counties the Compare tab holds
+let cmpMsg = "", cmpMsgTimer = 0;
+const CMP_PLUS = '<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 let view = null;          // null = total view; else { crit: id, part: metric | "score", info?: true }
 let dataReady = false;
 
@@ -195,11 +198,12 @@ function addCountyLayers() {
     paint: {
       "line-color": ["case",
         ["boolean", ["feature-state", "selected"], false], p.selected,
+        ["boolean", ["feature-state", "cmp"], false], p.cmp,
         ["boolean", ["feature-state", "hover"], false], p.hover, p.line],
       // Zoom must be the outer expression: thin lines when zoomed out, a bit thicker up close.
       "line-width": ["interpolate", ["linear"], ["zoom"],
-        3, ["case", ["boolean", ["feature-state", "selected"], false], 2.6, ["boolean", ["feature-state", "hover"], false], 1.6, 0.2],
-        7, ["case", ["boolean", ["feature-state", "selected"], false], 3, ["boolean", ["feature-state", "hover"], false], 2, 0.8]],
+        3, ["case", ["boolean", ["feature-state", "selected"], false], 2.6, ["boolean", ["feature-state", "cmp"], false], 2.4, ["boolean", ["feature-state", "hover"], false], 1.6, 0.2],
+        7, ["case", ["boolean", ["feature-state", "selected"], false], 3, ["boolean", ["feature-state", "cmp"], false], 2.8, ["boolean", ["feature-state", "hover"], false], 2, 0.8]],
     } }, firstLabel);
   // State borders: drawn above county lines so the country reads as states when zoomed out.
   const statesUrl = new URL("data/states.pmtiles", window.location.href).href;
@@ -265,6 +269,7 @@ map.on("style.load", () => {
   recompute();
   if (selectedId) setState(selectedId, { selected: true });
   if (selectedState) setStateFs(selectedState, { selected: true });
+  refreshCmp();
 });
 
 map.once("load", async () => {
@@ -356,6 +361,7 @@ function recompute() {
   syncPresets();
   if (selectedId) renderDetails(selectedId);
   if (selectedState) renderStateCard(selectedState);
+  refreshCmp();
 }
 
 /**
@@ -523,6 +529,10 @@ function showPanel(name) {
   saveUi();
   $$(".rail-btn").forEach((b) => b.classList.toggle("active", b.dataset.panel === name));
   $$(".panel-body").forEach((s) => { s.hidden = s.id !== `panel-${name}`; });
+  // The Compare table needs room for 4 columns: widen the panel (the map shrinks to match).
+  document.documentElement.classList.toggle("cmp-wide", name === "compare");
+  requestAnimationFrame(() => map.resize());
+  refreshCmp();
 }
 $$(".rail-btn").forEach((b) => b.addEventListener("click", () => showPanel(b.dataset.panel)));
 showPanel(ui.panel || "criteria");
@@ -1465,9 +1475,13 @@ function renderTopList() {
     const downs = ex.filter((e) => e.sub <= HS.WEAK).sort((a, b) => a.delta - b.delta).slice(0, 1).map((e) => `<span class="chip down">${esc(e.crit.weakLabel || e.crit.label)}</span>`);
     return `<li data-geoid="${g}" class="${g === selectedId ? "sel" : ""}${rank <= 3 ? " top" : ""}"><span class="rk">${rank}</span>
       <span class="nm">${esc(county)}<span>${esc(st)}</span></span>${mapBadge(r.total)}
+      <button type="button" class="cmp-chk${cmpHas(g) ? " on" : ""}" data-geoid="${g}" aria-pressed="${cmpHas(g)}" title="Add to compare" aria-label="Add ${esc(county)} to compare">${cmpHas(g) ? ICON.check : CMP_PLUS}</button>
       <span class="why">${ups.length ? `<span class="why-l">Strong</span>${ups.join("")}` : ""}${downs.length ? `<span class="why-l">Weak</span>${downs.join("")}` : ""}${ups.length || downs.length ? "" : `<span class="muted">Balanced across your preferences</span>`}</span></li>`;
   }).join("");
-  $$("li", list).forEach((li) => li.addEventListener("click", () => zoomTo(li.dataset.geoid)));
+  $$("li", list).forEach((li) => li.addEventListener("click", (e) => {
+    if (e.target.closest(".cmp-chk")) { cmpToggle(li.dataset.geoid); return; }
+    zoomTo(li.dataset.geoid);
+  }));
   const more = $("#res-more");
   more.hidden = top.length >= all.length;
   more.textContent = `Show ${Math.min(TOP_N_LIST, all.length - top.length)} more`;
@@ -1789,6 +1803,161 @@ function renderStateCard(st) {
   el.scrollTop = keepScroll;
 }
 
+
+// ---------- compare (up to 4 counties side by side) ----------
+
+function cmpList() { return (ui.cmp || []).filter((g) => counties[g]); }
+function cmpHas(g) { return (ui.cmp || []).includes(g); }
+
+/** Add or remove a county; a 5th is refused with a short message. */
+function cmpToggle(g) {
+  const list = ui.cmp || [];
+  const i = list.indexOf(g);
+  if (i >= 0) { list.splice(i, 1); cmpMsg = ""; if (map.getSource("counties")) setState(g, { cmp: false }); }
+  else if (list.length >= CMP_MAX) {
+    cmpMsg = `Compare holds ${CMP_MAX} counties. Remove one first.`;
+    clearTimeout(cmpMsgTimer);
+    cmpMsgTimer = setTimeout(() => { cmpMsg = ""; refreshCmp(); }, 4500);
+  } else { list.push(g); cmpMsg = ""; if (map.getSource("counties")) setState(g, { cmp: true }); }
+  ui.cmp = list;
+  saveUi();
+  refreshCmp();
+}
+
+/** The county card's two compare buttons: add/remove, and open the tab once something is picked. */
+function syncCmpCard() {
+  const b = $("#details .cmp-btn");
+  if (!b) return;
+  const on = cmpHas(b.dataset.geoid), n = cmpList().length;
+  b.classList.toggle("on", on);
+  b.classList.toggle("primary", !on);
+  b.innerHTML = on ? `${ICON.check} Added to compare` : `${CMP_PLUS} Add to compare`;
+  const open = $("#details .cmp-open");
+  open.hidden = n === 0;
+  open.textContent = `Open compare (${n})`;
+}
+
+/** Everything that mirrors the compare list: tab badge, bottom tray, buttons, map outlines, the table. */
+function refreshCmp() {
+  const list = cmpList();
+  const badge = $("#cmp-count");
+  badge.hidden = !list.length;
+  badge.textContent = list.length;
+  if (map.getSource("counties")) for (const g of list) setState(g, { cmp: true });
+  $$(".cmp-chk").forEach((b) => {
+    const on = cmpHas(b.dataset.geoid);
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-pressed", String(on));
+    b.innerHTML = on ? ICON.check : CMP_PLUS;
+  });
+  syncCmpCard();
+  const tray = $("#cmp-tray");
+  tray.hidden = !list.length || ui.panel === "compare";
+  tray.innerHTML = list.length ? `<span class="t-lab">Compare</span>
+    <span class="t-chips">${list.map((g) => `<span class="t-chip">${esc(splitName(names[g])[0].replace(/ (County|Parish|Borough|city)$/, ""))}<button type="button" data-rm="${g}" aria-label="Remove ${esc(names[g])}">${ICON.x}</button></span>`).join("")}</span>
+    ${cmpMsg ? `<span class="t-msg">${esc(cmpMsg)}</span>` : ""}
+    <button type="button" class="btn sm primary" data-open ${list.length < 2 ? "disabled" : ""}>${list.length < 2 ? "Pick 1 more" : `Compare ${list.length}`}</button>` : "";
+  if (ui.panel === "compare") renderCompare();
+}
+
+$("#cmp-tray").addEventListener("click", (e) => {
+  const rm = e.target.closest("[data-rm]");
+  if (rm) cmpToggle(rm.dataset.rm);
+  else if (e.target.closest("[data-open]")) showPanel("compare");
+});
+
+/** Short name for one measure in a multi-measure row; the full name only when two short ones would match. */
+function partTag(c, p) {
+  const short = (q) => HS.SHORT[q.metric] || q.label.split(/[,(]/)[0].trim();
+  if (c.parts.filter((q) => short(q) === short(p)).length < 2) return short(p);
+  const qual = p.label.split(/[,(]/).slice(1).join(" ").replace(/[()]/g, " ").trim().split(/\s+/).slice(0, 2).join(" ");
+  return qual ? `${short(p)} (${qual})` : p.label;
+}
+const CMP_LEVEL = { low: "Low", med: "Med", high: "High", must: "Required" };
+
+function renderCompare() {
+  const el = $("#cmp-body");
+  const list = cmpList();
+  if (!list.length) {
+    el.innerHTML = `<div class="cmp-empty"><b>Nothing to compare yet</b>
+      <p>Open a county and press <b>Add to compare</b>, or tick the <b>+</b> next to counties in Results. Pick 2 to ${CMP_MAX}.</p>
+      <button type="button" class="btn primary" data-go="rank">Go to Results</button></div>`;
+    $("[data-go]", el).addEventListener("click", () => showPanel("rank"));
+    return;
+  }
+  const cols = list.map((g) => ({ g, r: results[g], county: counties[g], nm: splitName(names[g]) }));
+  const only = !!ui.cmpDiff;
+  // The best value in a row gets a highlight, but only when the counties actually differ.
+  const bestOf = (vals) => {
+    const v = vals.filter((x) => x !== null && x !== undefined);
+    return v.length > 1 && Math.max(...v) > Math.min(...v) ? Math.max(...v) : null;
+  };
+  const cell = (inner, best, cls = "") => `<div class="cc ${best ? "best " : ""}${cls}">${inner}</div>`;
+  const row = (label, cells, cls = "") => `<div class="cg ${cls}">${label}${cells.join("")}</div>`;
+
+  const totals = cols.map(({ r }) => r.total);
+  const bt = bestOf(totals);
+  const summary = [
+    row(`<div class="cc lab"><b>Match score</b><small>out of 100</small></div>`,
+      cols.map(({ r }) => cell(r.total === null ? `<span class="muted">not enough data</span>` : mapBadge(r.total), bt !== null && r.total === bt)), "sum"),
+    row(`<div class="cc lab"><b>Rank</b></div>`,
+      cols.map(({ g, r }) => cell(r.passes && ranks[g] ? `#${fmtInt(ranks[g])}<small> of ${fmtInt(ranked.length)}</small>` : `<span class="muted">Not ranked</span>`, false))),
+    row(`<div class="cc lab"><b>Your filters</b></div>`,
+      cols.map(({ g, r }) => { const m = missList(g); return cell(r.passes ? `<span class="tag pass">Pass all</span>`
+        : m.length ? `<span class="tag fail">Misses ${m.length}</span><small>${esc(m.slice(0, 2).map((x) => x.label).join(", "))}${m.length > 2 ? "…" : ""}</small>`
+        : `<span class="tag fail">Filtered out</span>`, false); })),
+  ].join("");
+
+  const sections = HS.THEMES.filter((t) => t.id !== "location").map((t) => {
+    const crits = settings.criteria.filter((c) => c.theme === t.id && !c.filterOnly)
+      .sort((a, b) => Number(HS.isPreferred(b)) - Number(HS.isPreferred(a)));
+    const rows = crits.map((c) => {
+      // One line per measure; yes/no measures use the map legend's words ("No state income tax").
+      const lines = cols.map(({ county }) => c.parts.map((p) => {
+        const v = county.raw[p.metric];
+        const val = p.categorical && p.mode === "bool" && v !== null && v !== undefined
+          ? (p.categories || ["No state income tax", "Has a state income tax"])[v ? 1 : 0] : fmtValue(p, v);
+        return (c.parts.length > 1 ? `${partTag(c, p)}: ` : "") + val;
+      }));
+      const texts = lines.map((l) => l.join(" | "));
+      if (only && texts.every((x) => x === texts[0])) return "";
+      const subs = cols.map(({ r }) => r.subs[c.id]);
+      const best = bestOf(subs);
+      const on = HS.isPreferred(c);
+      const lab = `<div class="cc lab"><b>${esc(c.label)}</b>${on ? `<small class="lv">${CMP_LEVEL[HS.levelOf(c)] || ""} priority</small>` : ""}</div>`;
+      return row(lab, cols.map((_, i) => {
+        const s = subs[i];
+        const bar = s === null || s === undefined ? "" : `<span class="cbar"><i style="width:${s}%;background:${scoreColors(s)[0]}"></i></span>`;
+        return cell(`<span class="cv">${lines[i].map((t) => `<span class="ln">${esc(t)}</span>`).join("")}</span>${bar}`, best !== null && s === best, on ? "" : "dim");
+      }), on ? "" : "off");
+    }).filter(Boolean);
+    if (!rows.length) return "";
+    const closed = ui.cmpClosed?.[t.id];
+    return `<details class="cmp-sec th" data-theme="${t.id}" ${closed ? "" : "open"}><summary>${esc(t.label)}<span>${rows.length} ${rows.length === 1 ? "row" : "rows"}</span></summary>${rows.join("")}</details>`;
+  }).join("");
+
+  el.innerHTML = `<div class="cmp-bar">
+      <label class="cmp-diff"><input type="checkbox" id="cmp-diff" ${only ? "checked" : ""}> Show only differences</label>
+      <button type="button" class="btn sm" id="cmp-clear">Clear all</button></div>
+    ${cmpMsg ? `<div class="cmp-note">${esc(cmpMsg)}</div>` : ""}
+    ${list.length < 2 ? `<div class="cmp-note">Add at least one more county to compare.</div>` : ""}
+    <div class="cmp-scroll"><div class="cmp-grid" style="--n:${cols.length}">
+      <div class="cg cmp-head"><div class="cc lab"></div>${cols.map(({ g, nm }) => `<div class="cc hd">
+        <button type="button" class="x" data-rm="${g}" aria-label="Remove ${esc(names[g])}">${ICON.x}</button>
+        <button type="button" class="nm" data-zoom="${g}" title="Show on the map">${esc(nm[0])}<small>${esc(nm[1])}</small></button></div>`).join("")}</div>
+      ${summary}${sections}</div></div>
+    <p class="cmp-key">Purple outline on the map = counties in this comparison. Highlighted cell = best of the group for that row. The bar is each county's 0-100 score for that criterion (full bar is best); priorities you turned on come first in each group, others are dimmed.</p>`;
+  $("#cmp-diff", el).addEventListener("change", (e) => { ui.cmpDiff = e.target.checked; saveUi(); renderCompare(); });
+  $("#cmp-clear", el).addEventListener("click", () => { for (const g of ui.cmp || []) if (map.getSource("counties")) setState(g, { cmp: false }); ui.cmp = []; saveUi(); refreshCmp(); });
+  $$("[data-rm]", el).forEach((b) => b.addEventListener("click", () => cmpToggle(b.dataset.rm)));
+  $$("[data-zoom]", el).forEach((b) => b.addEventListener("click", () => zoomTo(b.dataset.zoom)));
+  $$("details.cmp-sec", el).forEach((d) => d.addEventListener("toggle", () => {
+    ui.cmpClosed = ui.cmpClosed || {};
+    if (d.open) delete ui.cmpClosed[d.dataset.theme]; else ui.cmpClosed[d.dataset.theme] = true;
+    saveUi();
+  }));
+}
+
 // ---------- county inspector ----------
 
 function zoomTo(g) {
@@ -1870,7 +2039,9 @@ function renderDetails(geoid) {
         <button class="icon-btn sm expand" aria-label="${ui.cardWide ? "Collapse" : "Expand"}" title="${ui.cardWide ? "Collapse (Esc)" : "Expand"}">${ui.cardWide ? ICON.collapse : ICON.expand}</button>
         <button class="icon-btn sm close" aria-label="Close">${ICON.x}</button></div>
       <h2>${esc(cname)}</h2><div class="state">${esc(st)}</div>
-      <div class="insp-actions"><button class="btn sm zoom-btn">Zoom to county</button>
+      <div class="insp-actions"><button class="btn sm cmp-btn" data-geoid="${geoid}"></button>
+        <button class="btn sm cmp-open" hidden></button>
+        <button class="btn sm zoom-btn">Zoom to county</button>
         <button class="btn sm sat-btn">Satellite view</button>
         ${stateData?.[st] ? `<button class="btn sm state-btn">${esc(stateData[st].name)} overview</button>` : ""}</div>
       <div class="insp-score">${ring(r.total)}<div class="meta">${meta}${status}</div></div>
@@ -1887,6 +2058,9 @@ function renderDetails(geoid) {
       <div class="col col-data">${allDataHtml(county, st)}</div>
     </div>`;
   $(".close", el).addEventListener("click", () => select(null));
+  $(".cmp-btn", el).addEventListener("click", () => cmpToggle(geoid));
+  $(".cmp-open", el).addEventListener("click", () => showPanel("compare"));
+  syncCmpCard();
   $(".expand", el).addEventListener("click", () => setCardWide(!ui.cardWide));
   // Step through the matches in list order (the state-limited list when one is chosen).
   const step = (d) => {
