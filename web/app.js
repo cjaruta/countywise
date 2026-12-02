@@ -2588,11 +2588,25 @@ function setUpMapInteraction() {
     tooltip.hidden = false;
     map.getCanvas().style.cursor = "pointer";
   });
-  map.on("mouseleave", "county-fill", () => {
+  // Hide the label and hover outline. The layer's own mouseleave misses several cases (leaving over
+  // the panel or legend, zooming under a still cursor, switching tabs or windows), so every one of
+  // those calls this too; the next mouse move over a county shows the label again.
+  const hideHover = () => {
     hover(null, null);
     tooltip.hidden = true;
     map.getCanvas().style.cursor = "";
+  };
+  map.on("mouseleave", "county-fill", hideHover);
+  map.on("mousemove", (e) => {
+    if (!tooltip.hidden && !map.queryRenderedFeatures(e.point, { layers: ["county-fill"] }).length) hideHover();
   });
+  map.on("movestart", hideHover);
+  map.on("zoomstart", hideHover);
+  map.on("dragstart", hideHover);
+  map.getCanvas().addEventListener("mouseout", hideHover);
+  map.getContainer().addEventListener("mouseleave", hideHover);
+  window.addEventListener("blur", hideHover);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) hideHover(); });
   map.on("click", "county-fill", (e) => {
     const id = e.features[0].id;
     if (clickTarget() === "state") selectState(names[id].slice(-2)); else select(id);
