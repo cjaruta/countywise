@@ -90,29 +90,37 @@
         <div class="panel-head landing">
           <div class="eyebrow">Start here</div>
           <h2>Find the county that fits your life</h2>
-          <p>Type what you want into the <b>search bar at the top</b>, like "on a lake, homes under $300k". Or start from a profile below, then
-            <b>scroll down through every category</b> and set how much each item counts.</p>
+          <p>Describe what you want in the <b>search bar at the top</b>, or set what matters to you below. Priorities are things you would like; hard limits go in <b>Filters</b>.</p>
           <button id="firstrun-open" class="linkbtn" hidden>Show the steps</button>
         </div>
         <div id="firstrun" class="firstrun" hidden>
           <ol>
             <li><b>1</b><span><strong>Search</strong> in the bar at the top, or pick a profile below.</span></li>
-            <li><b>2</b><span><strong>Scroll down</strong> and open a category (Climate, Land, Cost...). Set each item from Off to High. <em>Require</em> hides counties that fail it.</span></li>
+            <li><b>2</b><span><strong>Open a category</strong> (Climate, Land, Cost...) and set each item from Off to High. <em>Require</em> also makes it a dealbreaker (see Filters).</span></li>
             <li><b>3</b><span><strong>Click a county</strong> on the map, or open <em>Results</em> for the best matches.</span></li>
           </ol>
           <button id="firstrun-ok" class="btn sm">Got it</button>
         </div>
-        <div class="presets">
-          <div class="eyebrow">Start from a profile</div>
+        <div id="prio-hero"></div>
+        <div class="fsec presets">
+          <div class="fsec-head"><h3>Start from a profile</h3></div>
           <div id="presets" class="preset-grid"></div>
           <p id="preset-blurb" class="muted small"></p>
+          <div class="myprofiles">
+            <div class="tray-label">Your own profiles</div>
+            <p class="muted small mp-note">Save your settings, up to 3. They stay in this browser only; nothing is sent anywhere.</p>
+            <div id="my-profiles"></div>
+          </div>
         </div>
-        <div class="myprofiles">
-          <div class="eyebrow">Your profiles</div>
-          <p class="muted small mp-note">Save your own settings, up to 3. They stay in this browser only; nothing is sent anywhere.</p>
-          <div id="my-profiles"></div>
+        <div class="fsec">
+          <div class="fsec-head"><h3>What matters to you</h3></div>
+          <label class="tray-search">
+            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+            <input id="crit-q" type="search" placeholder="Find a priority: lake, rain, crime, taxes..." autocomplete="off" aria-label="Find a priority">
+          </label>
+          <p id="crit-none" class="muted tray-none" hidden>Nothing matches. Try a simpler word like lake, tax, rain, crime or cost.</p>
+          <div id="criteria"></div>
         </div>
-        <div id="criteria"></div>
       </section>
 
       <section id="panel-filters" class="panel-body" hidden>

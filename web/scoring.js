@@ -824,6 +824,31 @@ HS.clearAllFilters = (settings) => {
   for (const r of HS.requirements(settings)) HS.clearFilter(settings, r.key);
 };
 
+/** Short, plain description of what each criterion measures (the direction is added by HS.shortLine). */
+HS.SHORT = {
+  solar: "Winter and yearly sunshine", growing: "Frost-free days for growing", rain: "Yearly rain and snow",
+  drought: "How often the county is in severe drought", summer: "July heat and mugginess", winter: "January cold",
+  soil: "Farm-quality soil and prime farmland", terrain: "Gentle slopes and local relief", public_land: "Public and federal land",
+  coast: "Ocean or bay shoreline", great_lake: "Great Lakes shoreline", lake: "A large lake or reservoir", river: "A major river",
+  water_area: "Share of the county that is water", cost: "Home and farmland prices", property_tax: "Yearly property tax",
+  tax: "State income tax", rent: "Monthly rent", jobs: "Unemployment rate", rural: "Few people per square mile",
+  remote: "Drive to a town for errands", migration: "Recent population growth", community: "Small farms per 1,000 people",
+  near_city: "Drive time to a city", internet: "Fast home internet", healthcare: "Doctors and drive to a hospital",
+  crime: "Violent and property crime", hazard: "Expected disaster losses", air: "Fine-particle air pollution",
+  water: "Drinking-water violations", age: "Typical age of residents", income: "Typical household income",
+  education: "Share with a bachelor's degree", children: "Households with children",
+};
+
+/** One short line for a criterion row: what it measures, and which way is better when all its parts agree. */
+HS.shortLine = (crit) => {
+  const dir = (p) => (p.mode === "higher" ? "more is better" : p.mode === "lower" ? "less is better"
+    : p.mode === "band" ? HS.describePart(p).replace(/^Ideal: /, "ideal ").replace(/^Best/, "best")
+    : p.mode === "bool" ? (p.good === false ? "better without" : "better with") : "");
+  const dirs = crit.parts.map(dir);
+  const same = dirs.every((d) => d === dirs[0]) && dirs[0];
+  return `${HS.SHORT[crit.id] || crit.label}${same ? ` · ${dirs[0]}` : ""}`;
+};
+
 /** One plain-English line about what a criterion measures and which way is better. */
 HS.plainLine = (crit) => {
   const dir = (p) => (p.mode === "higher" ? "more is better" : p.mode === "lower" ? "less is better"

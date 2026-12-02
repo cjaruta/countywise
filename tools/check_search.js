@@ -210,6 +210,23 @@ if (!bankOk) failed++;
     if (!pass) failed++;
   }
 }
+
+// Priorities rows: every criterion has a short description, and the line reads "what it measures · which way is better".
+{
+  const crits = HS.defaultSettings().criteria.filter((c) => !c.filterOnly);
+  const missing = crits.filter((c) => !HS.SHORT[c.id]).map((c) => c.id);
+  const tooLong = crits.filter((c) => (HS.SHORT[c.id] || "").length > 46).map((c) => c.id);
+  const tax = HS.shortLine(crits.find((c) => c.id === "tax")), cost = HS.shortLine(crits.find((c) => c.id === "cost"));
+  const cases = [
+    ["rows: every criterion has a short description" + (missing.length ? ` (missing ${missing.join(",")})` : ""), missing.length === 0],
+    ["rows: short descriptions stay under 46 characters" + (tooLong.length ? ` (${tooLong.join(",")})` : ""), tooLong.length === 0],
+    ["rows: yes/no and less-is-better lines carry their direction", tax === "State income tax · better without" && cost === "Home and farmland prices · less is better"],
+  ];
+  for (const [label, pass] of cases) {
+    console.log(`${pass ? "[ok]" : "[FAIL]"} ${label}`);
+    if (!pass) failed++;
+  }
+}
 if (failed) {
   console.log(`${failed} search check(s) failed.`);
   process.exit(1);

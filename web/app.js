@@ -530,7 +530,9 @@ document.addEventListener("keydown", (e) => {
 // ---------- Priorities panel: theme groups and criterion rows ----------
 
 const levelButtons = (label) => `<div class="seg" role="group" aria-label="How much ${esc(label)} matters">${HS.LEVELS
-  .map(([id, text]) => `<button type="button" class="lv-${id}" data-level="${id}">${text}</button>`).join("")}</div>`;
+  .map(([id, text]) => id === "must"
+    ? `<button type="button" class="lv-must" data-level="must" title="Also make this a dealbreaker: counties that fail it are hidden (see Filters)">${ICON.ban}${text}</button>`
+    : `<button type="button" class="lv-${id}" data-level="${id}">${text}</button>`).join("")}</div>`;
 
 /** First-run strip: three steps, shown until dismissed or the first county click. */
 function syncFirstRun() {
@@ -564,6 +566,7 @@ function buildCriteriaUI() {
     setView(view && view.info && view.crit === layer.id ? null : { crit: layer.id, part: layer.parts[0].metric, info: true });
   }));
   root.appendChild(ref);
+  applyCritSearch();
 }
 
 /** One theme: a sticky header (collapse, summary, share of score, level bar that sets every item) over its criterion rows. */
@@ -617,6 +620,7 @@ function criterionRow(crit) {
       <span class="crit-desc"></span>
     </div>
     <div class="crit-details">
+      <p class="plain muted"></p>
       <p class="help">${esc(crit.help)}</p>
       <div class="detail-actions"><button class="btn sm map-btn">${ICON.map} Show on map</button></div>
       <div class="kv">
@@ -688,7 +692,8 @@ function updateCriteria() {
     const noData = crit.parts.every((p) => Object.values(counties).every((c) => c.raw[p.metric] == null));
     $(".pill.nodata", row).hidden = !noData;
     $(".share", row).textContent = pref && shares[crit.id] > 0 ? fmtPct(shares[crit.id]) : "";
-    $(".crit-desc", row).textContent = HS.plainLine(crit);
+    $(".crit-desc", row).textContent = HS.shortLine(crit);
+    $(".plain", row).textContent = HS.plainLine(crit);
     $(".map-btn", row).classList.toggle("on", !!view && !view.info && view.crit === crit.id);
     $$(".dirsel", row).forEach((sel) => {
       const part = crit.parts[Number(sel.dataset.slot)];
@@ -714,7 +719,51 @@ function updateCriteria() {
     $(".group-bar i", sec).style.width = `${Math.round(share * 100)}%`;
     $$(".group-seg [data-level]", sec).forEach((b) => b.classList.toggle("on", levels.size === 1 && levels.has(b.dataset.level)));
   }
+  renderPrioHero();
 }
+
+/** Top of Priorities: a stacked bar of each category's share of the score, and the current best match. */
+function renderPrioHero() {
+  const el = $("#prio-hero");
+  if (!el) return;
+  const shares = HS.shares(settings);
+  const rows = HS.THEMES.filter((t) => t.id !== "location")
+    .map((t) => ({ t, share: settings.criteria.filter((c) => c.theme === t.id).reduce((a, c) => a + (shares[c.id] || 0), 0) }))
+    .filter((x) => x.share > 0).sort((a, b) => b.share - a.share);
+  const best = ranked[0];
+  el.innerHTML = rows.length ? `<div class="prio-hero">
+      <div class="ph-title">What counts most in your score</div>
+      <div class="ph-bar" role="img" aria-label="Share of the score by category">${rows.map(({ t, share }) => `<i class="th" data-theme="${t.id}" style="flex:${share}" title="${esc(t.label)} ${fmtPct(share)}"></i>`).join("")}</div>
+      <div class="ph-legend">${rows.slice(0, 4).map(({ t, share }) => `<span><i class="th dot" data-theme="${t.id}"></i>${esc(t.label)} <b>${fmtPct(share)}</b></span>`).join("")}${rows.length > 4 ? `<span class="muted">+${rows.length - 4} more</span>` : ""}</div>
+      <div class="ph-best">${best ? `Best match now: <a href="#" id="ph-best">${esc(names[best[0]])}</a> · ${Math.round(best[1].total)}` : "No county passes your filters."}</div></div>`
+    : `<div class="prio-hero empty"><div class="ph-title">Nothing counts yet</div><div class="ph-best">Pick a profile below, or set an item to Low, Med or High.</div></div>`;
+  $("#ph-best", el)?.addEventListener("click", (e) => { e.preventDefault(); zoomTo(best[0]); });
+}
+
+/** Filter the priority list by what was typed: hides other items and categories, and opens the matching ones. */
+function applyCritSearch() {
+  const q = ($("#crit-q")?.value || "").trim();
+  const root = $("#criteria");
+  let any = false;
+  for (const sec of $$(".group[data-theme]", root)) {
+    const theme = HS.THEMES.find((t) => t.id === sec.dataset.theme);
+    let hits = 0;
+    for (const row of $$(".crit", sec)) {
+      const crit = critById(row.dataset.id);
+      const ok = !q || HS.matchFilterOption(q, { crit: crit.label, part: crit.parts.map((p) => p.label).join(" "), text: HS.SHORT[crit.id] || "", theme: theme.label, help: crit.help || "" });
+      row.hidden = !ok;
+      if (ok) hits++;
+    }
+    sec.hidden = !!q && !hits;
+    const closed = theme.id in ui.closed ? ui.closed[theme.id] : true;
+    sec.classList.toggle("closed", q ? !hits : closed);
+    if (hits) any = true;
+  }
+  $(".ref-layers", root)?.toggleAttribute("hidden", !!q);
+  $("#crit-none").hidden = !(q && !any);
+}
+$("#crit-q").addEventListener("input", applyCritSearch);
+$("#crit-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; applyCritSearch(); } });
 
 /** Redraw a criterion's measurement boxes (must-have checkbox and limits) after a change elsewhere. */
 function rerenderParts(crit) {
