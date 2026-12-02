@@ -44,7 +44,7 @@ HS.RAMPS = {
   score:    ["#d73027", "#fc8d59", "#fee08b", "#ffffbf", "#d9ef8b", "#91cf60", "#1a9850"],
   net:      ["#f7fcfd", "#e0ecf4", "#bfd3e6", "#9ebcda", "#8c96c6", "#8c6bb1", "#6e016b"],
   health:   ["#f7fcf5", "#e5f5e0", "#c7e9c0", "#a1d99b", "#74c476", "#31a354", "#006d2c"],
-  haze:     ["#f7f7f7", "#d9d9d9", "#bdbdbd", "#969696", "#737373", "#525252", "#252525"],
+  haze:     ["#f4f6e6", "#e4e9b2", "#d3d67c", "#bfae56", "#a18340", "#7d5a33", "#4e3524"],   // clean (pale) to smoggy (brown)
   dry:      ["#ffffe5", "#fff7bc", "#fee391", "#fec44f", "#fe9929", "#d95f0e", "#993404"],
   temp:     ["#313695", "#4575b4", "#abd9e9", "#ffffbf", "#fdae61", "#f46d43", "#a50026"],   // cold blue to hot red
   muggy:    ["#f7fcf0", "#e0f3db", "#ccebc5", "#a8ddb5", "#7bccc4", "#4eb3d3", "#08589e"],

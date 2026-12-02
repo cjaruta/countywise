@@ -442,7 +442,7 @@ function paintSingle() {
     el.innerHTML = `<div class="title">${esc(crit.label)}</div><div class="sub">No data loaded yet.</div>`;
     return;
   }
-  let colors, breaks, labels, ramp = false;
+  let colors, breaks, labels, ramp = false, zeroClass = false;
   if (view.part === "score") {
     colors = HS.RAMPS.score;
     breaks = [1, 2, 3, 4, 5, 6].map((i) => (100 * i) / 7);
@@ -454,18 +454,27 @@ function paintSingle() {
   } else {
     colors = [...HS.RAMPS[part.ramp]];
     if (part.reverse) colors.reverse();
-    breaks = part.diverging ? divergingBreaks(values) : quantileBreaks(values, colors.length);
-    const edges = [Math.min(...values), ...breaks, Math.max(...values)];
+    // When a big share of counties sit exactly on the lowest value (33% have 0% drinking-water
+    // violations), quantile classes would collapse into several "0 to 0" groups. That value gets
+    // its own group and the rest are split evenly.
+    const minV = Math.min(...values);
+    zeroClass = !part.diverging && values.filter((x) => x === minV).length / values.length >= 1 / colors.length;
+    const rest = zeroClass ? values.filter((x) => x > minV) : values;
+    const inner = part.diverging ? divergingBreaks(values) : quantileBreaks(rest, zeroClass ? colors.length - 1 : colors.length);
+    breaks = zeroClass ? [minV + 1e-9 * Math.max(1, Math.abs(minV)), ...inner] : inner;
+    const edges = [Math.min(...rest), ...inner, Math.max(...values)];
     // Round inner edges for readability; keep the true minimum and maximum.
     const shown = edges.map((x, i) => (i === 0 || i === edges.length - 1 ? x : roundNice(x)));
     labels = shown.slice(0, -1).map((e, i) => `${fmtValue(part, e)} to ${fmtValue(part, shown[i + 1])}`);
+    if (zeroClass) labels.unshift(`${fmtValue(part, minV)} (lowest)`);
   }
   map.setPaintProperty("county-fill", "fill-color", ["case",
     ["boolean", ["feature-state", "vnull"], false], pal().nodata,
     stepOn("v", colors, breaks)]);
   const title = view.part === "score" ? `${crit.label} score` : part.label;
   const sub = view.part === "score" ? "Your 0-100 score for this criterion"
-    : part.categorical ? "" : part.diverging ? "Blue = shrinking, red = growing" : "7 groups with equal numbers of counties";
+    : part.categorical ? "" : part.diverging ? "Blue = shrinking, red = growing"
+    : zeroClass ? "Lowest value is its own group; the other 6 have equal numbers of counties" : "7 groups with equal numbers of counties";
   el.innerHTML = `<div class="title">${esc(title)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}
     ${ramp ? `<div class="ramp">${colors.map((c) => `<span style="background:${c}"></span>`).join("")}</div>
       <div class="ramp-labels"><span>0 · worst</span><span>100 · best</span></div>`
