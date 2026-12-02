@@ -118,19 +118,25 @@
       <section id="panel-filters" class="panel-body" hidden>
         <div class="panel-head">
           <h2>Filters</h2>
-          <p>Only show counties that meet your limits. A county that fails any filter is grayed out and left out of the results.</p>
+          <p>Your dealbreakers. A county that fails any of them is grayed out and left out of the results. For things you would like but can live without, use Priorities.</p>
         </div>
-        <div id="clear-bar"></div>
         <div id="funnel"></div>
-        <div class="eyebrow with-line">Location</div>
-        <div id="where"></div>
-        <div class="eyebrow with-line">Your filters</div>
-        <div id="musthaves"></div>
-        <div class="add-filter">
-          <button id="add-filter-btn" class="btn add-filter-btn" aria-expanded="false">
-            <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add filter</button>
-          <div id="add-must-list" class="add-list" hidden></div>
+        <div class="fsec">
+          <div class="fsec-head"><h3>Your dealbreakers <span class="count" id="must-n"></span></h3><div id="clear-bar"></div></div>
+          <div id="where"></div>
+          <div id="musthaves"></div>
         </div>
+        <div class="fsec">
+          <div class="fsec-head"><h3>Add a dealbreaker</h3></div>
+          <div class="tray">
+            <label class="tray-search">
+              <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+              <input id="add-q" type="search" placeholder="Search the limits: lake, tax, rain, crime..." autocomplete="off" aria-label="Search the available filters">
+            </label>
+            <div id="add-body"></div>
+          </div>
+        </div>
+        <div id="cutfunnel"></div>
         <div id="cutting"></div>
       </section>
 

@@ -875,31 +875,49 @@ function histHtml(part, compact = false) {
 /** Does this county fail must-have `key` under the current missing-data policy? */
 const failsReq = (r, key) => r.fails.includes(key) || (settings.missing === "drop" && r.unknown.includes(key));
 
-/** Top card: how many counties are left, and a funnel applying must-haves biggest-first. */
+/**
+ * Top of the Filters tab: one big number (counties left), a bar, one plain line, and the conflict notice
+ * when the filters contradict each other. The per-filter funnel moved into renderCutFunnel (collapsed).
+ */
 function renderFunnel() {
   renderClearBar();
   const el = $("#funnel");
   const reqs = analysis.reqs;
-  const entries = Object.entries(results);
-  const n = entries.length;
-  if (!reqs.length) {
-    el.innerHTML = `<div class="funnel-card"><div class="funnel-top"><span class="big">${fmtInt(n)}</span><span>counties, no filters yet</span></div>
-      <div class="muted small">Pick a location below, or press <b>+ Add filter</b>.</div></div>`;
-    return;
-  }
-  const conflict = ranked.length ? null : HS.findConflicts(settings, results);
-  const order = [...reqs].sort((a, b) => b.removes - a.removes);
+  const n = Object.keys(results).length;
+  const left = ranked.length;
+  const conflict = left ? null : HS.findConflicts(settings, results);
+  const sub = !reqs.length ? "No filters yet. Add one below to start narrowing."
+    : left === 0 ? "Nothing passes every filter."
+    : `${reqs.length} ${reqs.length > 1 ? "filters are" : "filter is"} on, hiding ${fmtInt(n - left)} counties.`;
+  el.innerHTML = `${conflictNotice(conflict)}<div class="hero${reqs.length && !left ? " empty" : ""}">
+      <div class="hero-num"><span class="big">${fmtInt(left)}</span><span class="of">of ${fmtInt(n)} counties match</span></div>
+      <div class="hero-bar"><span style="width:${n ? (100 * left) / n : 0}%"></span></div>
+      <div class="hero-sub">${esc(sub)}</div></div>`;
+  $$(".relax", el).forEach((b) => b.addEventListener("click", () => relaxReq(b.dataset.key)));
+  renderCutFunnel();
+  const mn = $("#must-n");
+  mn.textContent = reqs.length || "";
+  mn.hidden = !reqs.length;
+}
+
+/** "What each filter cuts": the funnel applying filters biggest-first, in a collapsed disclosure. */
+function renderCutFunnel() {
+  const el = $("#cutfunnel");
+  const reqs = analysis.reqs;
+  if (reqs.length < 2) { el.innerHTML = ""; return; }
+  const entries = Object.entries(results), n = entries.length;
   let left = entries;
-  const steps = order.map((q) => { left = left.filter(([, r]) => !failsReq(r, q.key)); return { q, left: left.length }; });
+  const steps = [...reqs].sort((a, b) => b.removes - a.removes)
+    .map((q) => { left = left.filter(([, r]) => !failsReq(r, q.key)); return { q, left: left.length }; });
   const bar = (count) => `<span class="fbar"><span style="width:${(100 * count) / n}%"></span></span>`;
   const unknown = entries.filter(([, r]) => r.passes && r.unknown.length).length;
-  el.innerHTML = `${conflictNotice(conflict)}<div class="funnel-card">
-    <div class="funnel-top"><span class="big">${fmtInt(ranked.length)}</span><span>of ${fmtInt(n)} counties left after ${reqs.length > 1 ? `${reqs.length} filters` : "1 filter"}</span></div>
+  el.innerHTML = `<details class="cutf"><summary>What each filter cuts <span>${reqs.length} filters, biggest first</span></summary>
     <div class="frow first"><span class="flabel">All counties</span>${bar(n)}<span class="fnum">${fmtInt(n)}</span></div>
     ${steps.map(({ q, left: c }) => `<div class="frow"><span class="flabel" title="${esc(HS.describeRequire(q.part))}">${esc(HS.describeRequire(q.part))}</span>${bar(c)}<span class="fnum">${fmtInt(c)}</span></div>`).join("")}
-    ${unknown && settings.missing === "keep" ? `<div class="muted small" style="margin-top:6px">${fmtInt(unknown)} kept despite missing data.</div>` : ""}
-  </div>`;
-  $$(".relax", el).forEach((b) => b.addEventListener("click", () => relaxReq(b.dataset.key)));
+    ${unknown && settings.missing === "keep" ? `<div class="muted small" style="margin-top:6px">${fmtInt(unknown)} kept despite missing data.</div>` : ""}</details>`;
+  const d = $("details", el);
+  d.open = !!ui.cutOpen;
+  d.addEventListener("toggle", () => { ui.cutOpen = d.open; saveUi(); });
 }
 
 /** One-line reason for an empty result: names the clashing filters when there are any (see Filters tab). */
@@ -957,14 +975,14 @@ function renderClearBar() {
   const n = HS.requirements(settings).length;
   if (n) clearUndo = null;   // any new filter ends the undo offer
   if (n) {
-    el.innerHTML = `<button type="button" class="btn clear-all" id="clear-all">${ICON.x} Clear all filters <span>(${n})</span></button>`;
+    el.innerHTML = `<button type="button" class="link-btn danger" id="clear-all" title="Remove every filter, including the location">Clear all</button>`;
     $("#clear-all", el).addEventListener("click", () => {
       clearUndo = JSON.parse(JSON.stringify(settings));
       HS.clearAllFilters(settings);
       afterFilterReset();
     });
   } else if (clearUndo) {
-    el.innerHTML = `<div class="cleared"><span>All filters cleared.</span><button type="button" class="btn sm" id="clear-undo">Undo</button></div>`;
+    el.innerHTML = `<span class="cleared">Cleared. <button type="button" class="link-btn" id="clear-undo">Undo</button></span>`;
     $("#clear-undo", el).addEventListener("click", () => {
       settings = clearUndo; clearUndo = null;
       afterFilterReset();
@@ -973,6 +991,7 @@ function renderClearBar() {
 }
 /** Rebuild every control that shows filters after settings were replaced wholesale. */
 function afterFilterReset() {
+  pickStates = false;
   mustSignature = null;
   syncModeControls();
   buildCriteriaUI();
@@ -980,6 +999,7 @@ function afterFilterReset() {
 }
 
 /** "Where": a region menu plus a state grid. Region = Location must-have (filter only). */
+let pickStates = false;   // the user chose "Pick states": show the Location card even before any state is ticked
 function buildWhere() {
   const crit = settings.criteria.find((c) => c.filterOnly);
   const el = $("#where");
@@ -992,13 +1012,13 @@ function buildWhere() {
     <details><summary>Pick states</summary>
       <div class="state-grid">${HS.STATES.map((s) => `<label data-st="${s}"><input type="checkbox" value="${s}">${s}</label>`).join("")}</div>
     </details></div>`;
-  $(".where-x", el).addEventListener("click", () => { HS.clearFilter(settings, "location:0"); schedule(); });
+  $(".where-x", el).addEventListener("click", () => { HS.clearFilter(settings, "location:0"); pickStates = false; schedule(); });
   $(".loc-region", el).addEventListener("change", (e) => {
     const v = e.target.value;
     const loc = settings.criteria.find((c) => c.filterOnly);
-    if (v === "") HS.setLocation(settings, null, []);
+    if (v === "") { HS.setLocation(settings, null, []); pickStates = false; }
     else if (v !== "custom") HS.setLocation(settings, v);
-    else { HS.setLocation(settings, null, loc.parts[0].require.states); $("details", el).open = true; }
+    else { HS.setLocation(settings, null, loc.parts[0].require.states); pickStates = true; $("details", el).open = true; }
     schedule();
   });
   $$(".state-grid input", el).forEach((box) => box.addEventListener("change", () => {
@@ -1014,9 +1034,10 @@ function updateWhere() {
   const el = $("#where .where");
   if (!crit || !el) return;
   const part = crit.parts[0], r = part.require, on = HS.isActive(part);
-  $(".where-x", el).hidden = !on;
+  $(".where-x", el).hidden = false;
+  $("#where").hidden = !(on || pickStates);
   const sel = $(".loc-region", el);
-  if (document.activeElement !== sel) sel.value = !on ? "" : r.region || "custom";
+  if (document.activeElement !== sel) sel.value = !on ? (pickStates ? "custom" : "") : r.region || "custom";
   $$(".state-grid label", el).forEach((lab) => {
     const checked = on && r.states.includes(lab.dataset.st);
     lab.classList.toggle("on", checked);
@@ -1027,6 +1048,7 @@ function updateWhere() {
   $(".where-sum", el).textContent = on ? `${r.states.length} states · removes ${fmtInt(q ? q.removes : 0)}` : "no limit";
 }
 
+const mustOpen = {};   // filter key -> its distribution is showing (kept across rebuilds)
 let mustSignature = null;   // null forces a rebuild (an empty string is a real signature: no filters); rebuild the rows only when the set of must-haves changes (keeps focus while typing)
 
 function mustLabel(q) {
@@ -1075,16 +1097,24 @@ function renderMustHaves() {
   const sig = reqs.map((q) => `${q.key}:${q.part.metric}:${q.part.require.min === null}:${q.part.require.max === null}`).join("|");
   if (sig !== mustSignature) {
     mustSignature = sig;
-    el.innerHTML = reqs.length ? reqs.map((q) => `<div class="must-row" data-key="${q.key}">
-        <div class="mtop"><b>${esc(mustLabel(q))}</b>${q.part.require.auto ? `<span class="auto">from Require</span>` : ""}
+    const locOn = HS.isActive(settings.criteria.find((c) => c.filterOnly).parts[0]);
+    el.innerHTML = reqs.length ? reqs.map((q) => `<div class="must-row th${mustOpen[q.key] ? " open" : ""}" data-key="${q.key}" data-theme="${q.crit.theme}">
+        <div class="mtop"><button type="button" class="mtoggle" aria-expanded="${!!mustOpen[q.key]}" title="Show how counties are spread on this measure">${ICON.chev}<b>${esc(mustLabel(q))}</b></button>${q.part.require.auto ? `<span class="auto">from Require</span>` : ""}
           <button class="icon-btn sm x" title="Remove this filter" aria-label="Remove this filter">${ICON.x}</button></div>
         <div class="medit">${mustEditor(q)}</div>
-        <div class="mhist"></div>
-        <div class="mcount"></div></div>`).join("")
-      : `<div class="must-empty">No filters yet. Press <b>Add filter</b> below, or describe what you want in the search bar.</div>`;
+        <div class="mcount"></div>
+        <div class="mhist"></div></div>`).join("")
+      : locOn ? "" : `<div class="must-empty">None yet. Add one below, or describe what you want in the search bar at the top.</div>`;
     $$(".must-row", el).forEach((row) => {
       const q = reqs.find((x) => x.key === row.dataset.key);
       const rerender = () => { rerenderParts(q.crit); schedule(); };
+      $(".mtoggle", row).addEventListener("click", () => {
+        const now = !row.classList.contains("open");
+        row.classList.toggle("open", now);
+        $(".mtoggle", row).setAttribute("aria-expanded", String(now));
+        mustOpen[q.key] = now;
+        if (now) $(".mhist", row).innerHTML = q.part.mode === "bool" ? "" : histHtml(q.part, true);
+      });
       $(".x", row).addEventListener("click", () => { HS.clearFilter(settings, q.key); rerender(); });
       for (const [cls, key] of [[".mmin", "min"], [".mmax", "max"]]) {
         const box = $(cls, row);
@@ -1096,54 +1126,94 @@ function renderMustHaves() {
   for (const q of reqs) {
     const row = $(`.must-row[data-key="${q.key}"]`, el);
     if (!row) continue;
-    $(".mhist", row).innerHTML = q.part.mode === "bool" ? "" : histHtml(q.part, true);
+    if (row.classList.contains("open")) $(".mhist", row).innerHTML = q.part.mode === "bool" ? "" : histHtml(q.part, true);
     const c = $(".mcount", row);
     c.innerHTML = `Removes <b>${fmtInt(q.removes)}</b> ${q.removes === 1 ? "county" : "counties"}` +
       (q.onlyThis ? ` · ${fmtInt(q.onlyThis)} only by this filter` : "") +
       (q.unknown ? ` · ${fmtInt(q.unknown)} have no data (${settings.missing === "drop" ? "removed" : "kept"})` : "");
     c.classList.toggle("strong", q.onlyThis > 0);
   }
+  renderAdd();
 }
 
 /**
- * "Add filter": a list to browse, grouped by topic. Each option says exactly what it adds
- * ("Median home value at most $300,000"), so the limit is clear before clicking; the
- * number can be changed on the filter's card afterwards. Typing a sentence lives in one
- * place only: the search bar at the top.
+ * "Add a dealbreaker": one-tap popular filters, a search box, and topic tiles. A topic opens only its own
+ * 3 to 10 items, so nobody scrolls a list of 51. Typing replaces the browse view with matching items.
  */
+const addState = { q: "", theme: null };   // search text, and which topic tile is open
+
+/** Every filter not yet on, as { key, theme, themeId, crit, part, text, help }. */
 function addOptions() {
   const opts = [];
   for (const c of settings.criteria) {
     if (c.filterOnly) continue;
-    const theme = HS.THEMES.find((t) => t.id === c.theme).label;
+    const themeLabel = HS.THEMES.find((t) => t.id === c.theme).label;
     c.parts.forEach((p, i) => {
       if (HS.isActive(p)) return;
       const limits = p.mode === "bool" || p.require.min !== null || p.require.max !== null ? {} : startingLimit(p);
       const preview = { ...p, require: { ...p.require, ...limits } };
-      opts.push({ key: `${c.id}:${i}`, theme, crit: c.label, text: HS.describeRequire(preview).replace(/^Must be: /, "") });
+      opts.push({ key: `${c.id}:${i}`, theme: themeLabel, themeId: c.theme, crit: c.label, part: p.label, help: c.help || "",
+        text: HS.describeRequire(preview).replace(/^Must be: /, "") });
     });
   }
   return opts;
 }
 
-function renderAddList() {
-  const list = $("#add-must-list");
-  const groups = {};
-  for (const o of addOptions()) (groups[o.theme] ||= []).push(o);
-  list.innerHTML = Object.entries(groups).map(([theme, opts]) => `<div class="add-group">
-      <div class="add-theme">${esc(theme)}</div>
-      ${opts.map((o) => `<button type="button" class="add-opt" data-key="${o.key}"><span class="ao-crit">${esc(o.crit)}</span>
-        <span class="ao-text">${esc(o.text)}</span></button>`).join("")}</div>`).join("")
-    || `<div class="muted small" style="padding:8px">Every filter is already on.</div>`;
-  $$(".add-opt", list).forEach((b) => b.addEventListener("click", () => addMust(b.dataset.key)));
+const optButton = (o, showTheme) => `<button type="button" class="opt th" data-theme="${o.themeId}" data-key="${esc(o.key)}">
+    <span class="opt-name">${esc(o.crit)}${showTheme ? `<em>${esc(o.theme)}</em>` : ""}</span><span class="opt-text">${esc(o.text)}</span></button>`;
+
+function renderAdd() {
+  const el = $("#add-body");
+  if (!el) return;
+  const opts = addOptions();
+  const q = addState.q.trim();
+  const loc = settings.criteria.find((c) => c.filterOnly);
+  const locOn = HS.isActive(loc.parts[0]);
+  let html;
+  if (q) {
+    const hits = opts.filter((o) => HS.matchFilterOption(q, o));
+    const locHits = !locOn && /where|state|region|coast|south|north|east|west|midwest|location|county|appalach|ozark|plains|england/i.test(q) ? 1 : 0;
+    html = hits.length ? `<div class="opt-list">${hits.slice(0, 12).map((o) => optButton(o, true)).join("")}</div>${hits.length > 12 ? `<p class="muted small">${hits.length - 12} more. Type a little more to narrow it.</p>` : ""}`
+      : `<p class="muted tray-none">Nothing matches "${esc(q)}". Try a simpler word like lake, tax, rain, crime or cost.</p>`;
+    if (locHits) html += `<p class="muted small">Looking for a place? Open <b>Where</b> under "Browse by topic".</p>`;
+  } else {
+    const active = new Set(HS.requirements(settings).map((r) => r.key));
+    const pop = HS.POPULAR_FILTERS.map((f) => `<button type="button" class="pop${active.has(f.key) ? " done" : ""}" data-key="${f.key}" ${active.has(f.key) ? "disabled" : ""}>${active.has(f.key) ? ICON.check : "+"} ${esc(f.label)}</button>`).join("");
+    const byTheme = {};
+    for (const o of opts) (byTheme[o.themeId] ||= []).push(o);
+    const tiles = [`<button type="button" class="tile th${addState.theme === "location" ? " on" : ""}" data-theme="location" data-t="location"><b>Where</b><span class="tn">${locOn ? "set" : "regions"}</span></button>`]
+      .concat(HS.THEMES.filter((t) => t.id !== "location" && byTheme[t.id]).map((t) => `<button type="button" class="tile th${addState.theme === t.id ? " on" : ""}" data-theme="${t.id}" data-t="${t.id}"><b>${esc(t.label)}</b><span class="tn">${byTheme[t.id].length}</span></button>`)).join("");
+    let list = "";
+    if (addState.theme === "location") {
+      list = `<div class="opt-list">${Object.entries(HS.REGIONS).map(([id, r]) => `<button type="button" class="opt th" data-region="${id}"><span class="opt-name">${esc(r.label)}</span><span class="opt-text">${r.states.length} states</span></button>`).join("")}
+        <button type="button" class="opt th" data-region="custom"><span class="opt-name">States I pick</span><span class="opt-text">Tick the states yourself</span></button></div>`;
+    } else if (addState.theme && byTheme[addState.theme]) list = `<div class="opt-list">${byTheme[addState.theme].map((o) => optButton(o, false)).join("")}</div>`;
+    html = `<div class="tray-label">Popular</div><div class="pops">${pop}</div>
+      <div class="tray-label">Browse by topic</div><div class="tiles">${tiles}</div>${list}`;
+  }
+  el.innerHTML = html;
+  $$(".opt[data-key], .pop:not(.done)", el).forEach((b) => b.addEventListener("click", () => addMust(b.dataset.key)));
+  $$(".opt[data-region]", el).forEach((b) => b.addEventListener("click", () => addRegion(b.dataset.region)));
+  $$(".tile", el).forEach((b) => b.addEventListener("click", () => { addState.theme = addState.theme === b.dataset.t ? null : b.dataset.t; renderAdd(); }));
 }
 
-function toggleAddList(open) {
-  const list = $("#add-must-list"), btn = $("#add-filter-btn");
-  if (open) renderAddList();
-  list.hidden = !open;
-  btn.setAttribute("aria-expanded", String(open));
-  btn.classList.toggle("on", open);
+/** Pick a Location from the tray: a named region, or "States I pick" (opens the state grid). */
+function addRegion(id) {
+  if (id === "custom") { pickStates = true; $("#where .loc-region").value = "custom"; $("#where details").open = true; }
+  else HS.setLocation(settings, id);
+  addState.theme = null;
+  schedule();
+  revealCard("#where");
+}
+
+/** Scroll a new card into view and flash it, so it is clear where the click landed. */
+function revealCard(selector) {
+  setTimeout(() => {
+    const card = $(selector);
+    if (!card) return;
+    card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    card.classList.remove("flash"); void card.offsetWidth; card.classList.add("flash");
+  }, 150);
 }
 
 function addMust(key) {
@@ -1151,16 +1221,15 @@ function addMust(key) {
   const crit = critById(cid), part = crit.parts[Number(slot)];
   if (part.mode !== "bool" && part.require.min === null && part.require.max === null) Object.assign(part.require, startingLimit(part));
   part.require = { ...part.require, on: true, auto: false };
+  mustOpen[key] = true;
   rerenderParts(crit);
-  toggleAddList(false);
+  if (addState.q) { addState.q = ""; $("#add-q").value = ""; }
   schedule();
+  revealCard(`.must-row[data-key="${key}"]`);
 }
 
-$("#add-filter-btn").addEventListener("click", (e) => { e.stopPropagation(); toggleAddList($("#add-must-list").hidden); });
-document.addEventListener("click", (e) => {
-  if (!$("#add-must-list").hidden && !e.target.closest(".add-filter")) toggleAddList(false);
-});
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#add-must-list").hidden) toggleAddList(false); });
+$("#add-q").addEventListener("input", (e) => { addState.q = e.target.value; renderAdd(); });
+$("#add-q").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.target.value = ""; addState.q = ""; renderAdd(); } });
 
 /** How far a near miss is off its limit, in words ("over by 40 per 100k"). */
 function missText(part, county) {

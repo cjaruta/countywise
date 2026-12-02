@@ -187,6 +187,29 @@ if (!bankOk) failed++;
     if (!pass) failed++;
   }
 }
+
+// "Add a dealbreaker" search (HS.matchFilterOption): everyday words find the right filters.
+{
+  const opts = [];
+  for (const c of HS.defaultSettings().criteria) {
+    if (c.filterOnly) continue;
+    const theme = HS.THEMES.find((t) => t.id === c.theme).label;
+    c.parts.forEach((p, i) => opts.push({ key: `${c.id}:${i}`, theme, crit: c.label, part: p.label, help: c.help || "", text: HS.describeRequire(p) }));
+  }
+  const find = (q) => opts.filter((o) => HS.matchFilterOption(q, o)).map((o) => o.key);
+  const cases = [
+    ["add search: 'lake' finds the large-lake and Great Lake filters", ["lake:0", "great_lake:0"].every((k) => find("lake").includes(k))],
+    ["add search: 'tax' finds income tax and property tax", ["tax:0", "property_tax:0"].every((k) => find("tax").includes(k))],
+    ["add search: 'cheap' finds the cost filters", find("cheap").includes("cost:0")],
+    ["add search: 'hurricane' finds natural hazards", find("hurricane").includes("hazard:0")],
+    ["add search: nonsense finds nothing", find("xyzzy").length === 0],
+    ["add search: every popular filter exists", HS.POPULAR_FILTERS.every((f) => opts.some((o) => o.key === f.key))],
+  ];
+  for (const [label, pass] of cases) {
+    console.log(`${pass ? "[ok]" : "[FAIL]"} ${label}`);
+    if (!pass) failed++;
+  }
+}
 if (failed) {
   console.log(`${failed} search check(s) failed.`);
   process.exit(1);

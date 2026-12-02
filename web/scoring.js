@@ -788,6 +788,37 @@ HS.clearFilter = (settings, key) => {
   if (crit.weight >= HS.MUST_AT) crit.weight = HS.MUST_AT - 1;
 };
 
+/** One-tap filters offered first in "Add a dealbreaker": { key: criterion:slot, label: plain words }. */
+HS.POPULAR_FILTERS = [
+  { key: "cost:0", label: "Affordable homes" }, { key: "lake:0", label: "Large lake nearby" },
+  { key: "coast:0", label: "On the ocean coast" }, { key: "tax:0", label: "No state income tax" },
+  { key: "crime:0", label: "Low violent crime" }, { key: "near_city:0", label: "Near a city" },
+  { key: "growing:0", label: "Long growing season" }, { key: "hazard:0", label: "Low disaster risk" },
+];
+
+/** Everyday words people type that the filter names do not contain: word -> other words that mean the same here. */
+HS.FILTER_SYNONYMS = {
+  cheap: ["low cost", "affordable"], afford: ["cost"], price: ["cost", "value"], expensive: ["cost"], house: ["home"], rent: ["rent"],
+  hot: ["summer", "heat"], cold: ["winter"], warm: ["winter", "growing"], snow: ["winter"], humid: ["dew point"],
+  flood: ["hazard"], hurricane: ["hazard", "coast"], tornado: ["hazard"], disaster: ["hazard"], fire: ["hazard"],
+  safe: ["crime", "hazard"], violent: ["crime"], ocean: ["coast"], beach: ["coast"], sea: ["coast"], river: ["river"],
+  school: ["education", "bachelor"], college: ["education", "bachelor"], doctor: ["healthcare", "care"], hospital: ["healthcare"],
+  wifi: ["internet", "broadband"], fiber: ["internet"], farm: ["soil", "farmland", "growing"], garden: ["soil", "growing"],
+  quiet: ["rural", "density"], crowd: ["density"], sun: ["solar"], rain: ["precipitation", "rainfall"], dry: ["drought", "precipitation"],
+  job: ["unemployment"], work: ["unemployment"], income: ["income", "tax"], old: ["age"], young: ["age"], kid: ["children"], family: ["children"],
+};
+
+/**
+ * Does a "Add a dealbreaker" option match what the user typed? Every typed word must appear somewhere in the
+ * option's name, wording, topic or help text, or in a word that means the same (HS.FILTER_SYNONYMS).
+ */
+HS.matchFilterOption = (query, opt) => {
+  const hay = `${opt.crit} ${opt.part || ""} ${opt.text} ${opt.theme} ${opt.help || ""}`.toLowerCase();
+  const words = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  return words.every((w) => hay.includes(w) ||
+    Object.entries(HS.FILTER_SYNONYMS).some(([k, alts]) => (w.startsWith(k) || k.startsWith(w) && w.length >= 3) && alts.some((a) => hay.includes(a))));
+};
+
 /** Remove every filter, Location and distance included. */
 HS.clearAllFilters = (settings) => {
   for (const r of HS.requirements(settings)) HS.clearFilter(settings, r.key);
