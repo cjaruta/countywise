@@ -6,7 +6,9 @@ Countywise scores all 3,109 counties in the lower 48 U.S. states on what matters
 
 Formerly Homestead Scout: it started as a homesteading tool, and homesteading remains one of its profiles.
 
-Status: complete for the lower 48 and runs locally; a public site is coming.
+**Live site: https://cjaruta.github.io/homestead-scout/**
+
+Covers the lower 48 states.
 
 ![Map of the counties that match a plain-English search, colored by match score, with the priorities panel](assets/map.png)
 
