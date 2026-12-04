@@ -4,9 +4,7 @@
 
 Countywise scores all 3,109 counties in the lower 48 U.S. states on what matters to you and shows the result on an interactive map. Cost of living, rent, jobs, climate and comfort, safety, healthcare, internet, drive time to cities, schools and families, land, water and public land are all covered: 34 criteria built from about 80 measures. Start from a profile (Balanced everyday living, Family home, Remote worker, Retirement, Homestead, Off-grid homestead, ...), describe what you want in plain words, or set every weight and filter yourself. Everything is built from free, public data, and every number links back to its source.
 
-Formerly Homestead Scout: it started as a homesteading tool, and homesteading remains one of its profiles.
-
-**Live site: https://cjaruta.github.io/homestead-scout/**
+**Live site: https://cjaruta.github.io/countywise/**
 
 Covers the lower 48 states.
 
